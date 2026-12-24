@@ -21,7 +21,8 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-      SECRET_KEY: only-used-by-the-ci-run-0123456789
+      TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/test_shop
+      DEBUG: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,7 +33,14 @@ jobs:
       - run: poetry run ruff check .
       - run: poetry run ruff format --check .
       - run: poetry run mypy app
-      - run: poetry run pytest
+      - name: requirements.txt, which the Docker image installs, matches poetry.lock
+        run: |
+          poetry export --without-hashes -o /tmp/requirements.txt
+          diff requirements.txt /tmp/requirements.txt
+      - name: Tests, including the ones for simultaneous buyers on PostgreSQL
+        run: |
+          psql "$DATABASE_URL" -c 'CREATE DATABASE test_shop'
+          poetry run pytest
       - name: Migrations apply and match the models
         run: |
           poetry run alembic upgrade head
@@ -55,3 +63,28 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+
+  # The image that would go online: does it build, start, migrate and serve both halves?
+  docker:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t shop .
+      - name: Start it as production would
+        run: |
+          docker run -d --name shop --network host \
+            -e DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres \
+            -e SITE_URL=https://shop.example.com shop
+          curl --retry 20 --retry-delay 2 --retry-all-errors -fsS localhost:8080/api/health
+          curl -fsS localhost:8080/products | grep -q '<div id="root">'
+          curl -fsS localhost:8080/api/config | grep -q '"payments":"off"'
+      - if: failure()
+        run: docker logs shop
