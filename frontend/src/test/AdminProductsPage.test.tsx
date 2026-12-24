@@ -1,24 +1,56 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
-import AdminProductsPage from '../pages/AdminProductsPage'
+import { beforeEach, expect, it, vi } from 'vitest'
+import ProductsPage from '../pages/admin/ProductsPage'
 import * as api from '../services/api'
-import { makeProduct, renderApp } from './helpers'
+import { makePage, makeProduct, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
+beforeEach(() => {
+  vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('not logged in'))
+  vi.mocked(api.getAdminProducts).mockResolvedValue(makePage([makeProduct({ stock: 0 })]))
+  vi.mocked(api.getCategories).mockResolvedValue([])
+})
+
 it('keeps the search box and its text while new results load', async () => {
-  vi.mocked(api.getProducts).mockResolvedValueOnce([makeProduct()])
-  renderApp(<AdminProductsPage />)
+  renderApp(<ProductsPage />)
   await screen.findByText('Silk Dress')
 
-  vi.mocked(api.getProducts).mockReturnValue(new Promise(() => {})) // never finishes
+  vi.mocked(api.getAdminProducts).mockReturnValue(new Promise(() => {})) // never finishes
   const search = screen.getByRole('searchbox')
   await userEvent.type(search, 'pearl')
   await waitFor(() =>
-    expect(api.getProducts).toHaveBeenLastCalledWith({ search: 'pearl', category: undefined })
+    expect(api.getAdminProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'pearl', page: 1 })
+    )
   )
   expect(search).toBeInTheDocument()
   expect(search).toHaveFocus()
   expect(search).toHaveValue('pearl')
+})
+
+it('shows what is sold out, and removes a product only after asking', async () => {
+  vi.mocked(api.deleteProduct).mockResolvedValue()
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  renderApp(<ProductsPage />)
+  expect(await screen.findByText('Sold out')).toBeInTheDocument()
+
+  const remove = screen.getByRole('button', { name: 'Remove Silk Dress from shop' })
+  await userEvent.click(remove)
+  expect(api.deleteProduct).not.toHaveBeenCalled()
+
+  confirm.mockReturnValue(true)
+  await userEvent.click(remove)
+  expect(api.deleteProduct).toHaveBeenCalledWith(1)
+})
+
+it('puts a removed product back', async () => {
+  const removed = makeProduct({ is_available: false })
+  vi.mocked(api.getAdminProducts).mockResolvedValue(makePage([removed]))
+  vi.mocked(api.updateProduct).mockResolvedValue(removed)
+  renderApp(<ProductsPage />, { path: '/admin/products?show=removed' })
+  await userEvent.click(await screen.findByRole('button', { name: 'Put back Silk Dress' }))
+  expect(api.getAdminProducts).toHaveBeenCalledWith(expect.objectContaining({ removed: true }))
+  expect(api.updateProduct).toHaveBeenCalledWith(1, { is_available: true })
 })

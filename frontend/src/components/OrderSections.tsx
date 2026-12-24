@@ -1,40 +1,29 @@
 import type { Order } from '../types'
-import { formatPrice } from '../utils/format'
+import { getAddressLines } from '../utils/address'
+import ItemList from './ItemList'
 
-/** The parts of an order that its confirmation and details pages both show. */
+/** What was ordered and where it goes. */
 export default function OrderSections({ order }: { order: Order }) {
-  const address = order.shipping_address
   return (
     <>
       <section className="card">
-        <h2 className="card-title">Items Ordered</h2>
-        <div className="order-items">
-          {order.items.map((item) => (
-            <div key={item.id} className="order-item">
-              <div>
-                <h3 className="order-item-name">{item.product_name}</h3>
-                <p>{formatPrice(item.price)} each</p>
-              </div>
-              <p>Qty: {item.quantity}</p>
-              <p className="order-item-total">{formatPrice(item.price * item.quantity)}</p>
-            </div>
-          ))}
-        </div>
+        <h2 className="card-title">Items</h2>
+        <ItemList items={order.items.map((item) => ({ ...item, name: item.product_name }))} />
       </section>
 
       <section className="card">
-        <h2 className="card-title">Shipping Address</h2>
-        {address ? (
+        <h2 className="card-title">Delivery</h2>
+        {order.shipping_address ? (
           <address className="shipping-address">
-            {address.street}
-            <br />
-            {address.city}, {address.state} {address.zip_code}
-            <br />
-            {address.country}
+            {getAddressLines(order.shipping_address).map((line, index) => (
+              <div key={index}>{line}</div>
+            ))}
+            {order.shipping_address.phone}
           </address>
         ) : (
-          <p>No shipping address was saved with this order.</p>
+          <p className="shipping-address">No address was saved with this order.</p>
         )}
+        {order.shipping_method && <p className="shipping-method">{order.shipping_method}</p>}
       </section>
     </>
   )

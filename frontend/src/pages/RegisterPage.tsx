@@ -1,25 +1,20 @@
 import { useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import AuthCard from '../components/AuthCard'
 import { TextField } from '../components/FormField'
-import { MIN_PASSWORD_LENGTH } from '../config/constants'
+import { FormError } from '../components/FormMessage'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
 import { useReturnPath } from '../hooks/useReturnPath'
-import { getErrorMessage } from '../utils/errors'
+import { useSingleMutation } from '../hooks/useSingleMutation'
 
 export default function RegisterPage() {
   const { user, register } = useAuth()
   const returnPath = useReturnPath()
-  const location = useLocation()
-  const [values, setValues] = useState({
-    first_name: '',
-    last_name: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-  })
-  const [error, setError] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const { state } = useLocation()
+  const [values, setValues] = useState({ first_name: '', last_name: '', email: '', password: '' })
+  const signUp = useSingleMutation({ mutationFn: () => register(values) })
 
   if (user) return <Navigate to={returnPath} replace />
 
@@ -31,84 +26,41 @@ export default function RegisterPage() {
     required: true,
   })
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    const { confirmPassword, ...newUser } = values
-    if (newUser.password !== confirmPassword) {
-      setError('Passwords do not match')
-      return
-    }
-    if (newUser.password.length < MIN_PASSWORD_LENGTH) {
-      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters long`)
-      return
-    }
-
-    setError('')
-    setIsSubmitting(true)
-    try {
-      await register(newUser)
-    } catch (err) {
-      setError(getErrorMessage(err, 'Registration failed. Please try again.'))
-    } finally {
-      setIsSubmitting(false)
-    }
+    signUp.mutate()
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h1 className="auth-title">Create Your Account</h1>
-        {error && (
-          <div className="auth-error" role="alert">
-            {error}
-          </div>
-        )}
-        <form onSubmit={handleSubmit}>
-          <div className="form-row">
-            <TextField
-              label="First Name"
-              autoComplete="given-name"
-              placeholder="Jane"
-              {...fieldProps('first_name')}
-            />
-            <TextField
-              label="Last Name"
-              autoComplete="family-name"
-              placeholder="Doe"
-              {...fieldProps('last_name')}
-            />
-          </div>
+    <AuthCard title="Create an account">
+      <FormError error={signUp.error} fallback="Could not create your account. Please try again." />
+      <form onSubmit={handleSubmit}>
+        <div className="form-row">
           <TextField
-            label="Email"
-            type="email"
-            autoComplete="email"
-            placeholder="your.email@example.com"
-            {...fieldProps('email')}
+            label="First name"
+            autoComplete="given-name"
+            maxLength={100}
+            {...fieldProps('first_name')}
           />
           <TextField
-            label="Password"
-            type="password"
-            autoComplete="new-password"
-            hint={`Must be at least ${MIN_PASSWORD_LENGTH} characters`}
-            {...fieldProps('password')}
+            label="Last name"
+            autoComplete="family-name"
+            maxLength={100}
+            {...fieldProps('last_name')}
           />
-          <TextField
-            label="Confirm Password"
-            type="password"
-            autoComplete="new-password"
-            {...fieldProps('confirmPassword')}
-          />
-          <button type="submit" disabled={isSubmitting} className="button primary block">
-            {isSubmitting ? 'Creating account...' : 'Create Account'}
-          </button>
-        </form>
-        <p className="auth-footer">
-          Already have an account?{' '}
-          <Link to="/login" state={location.state} className="auth-link">
-            Login here
-          </Link>
-        </p>
-      </div>
-    </div>
+        </div>
+        <TextField label="Email" type="email" autoComplete="username" {...fieldProps('email')} />
+        <PasswordField label="Password" isNew {...fieldProps('password')} />
+        <button type="submit" disabled={signUp.isPending} className="button primary block">
+          {signUp.isPending ? 'Creating account...' : 'Create account'}
+        </button>
+      </form>
+      <p className="auth-footer">
+        Already have an account?{' '}
+        <Link to="/login" state={state} className="auth-link">
+          Log in
+        </Link>
+      </p>
+    </AuthCard>
   )
 }

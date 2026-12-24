@@ -1,28 +1,40 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { CATEGORIES } from '../config/constants'
 import type { Product, ProductData } from '../types'
 import { capitalize } from '../utils/format'
+import { focusFirst, isPrice, isWholeNumber, readForm } from './admin/fields'
 import { FormField, TextField } from './FormField'
+import { FormError } from './FormMessage'
 import ImageUpload from './ImageUpload'
+
+const MAX_STOCK = 10_000
 
 interface ProductFormProps {
   /** The product to edit. Leave out to create a new one. */
   product?: Product
   submitLabel: string
   isSaving: boolean
+  /** Why saving failed. */
+  error?: Error | null
   onSubmit: (data: ProductData) => void
 }
 
-type Errors = Partial<Record<'name' | 'description' | 'price' | 'category', string>>
+type Errors = Partial<Record<'name' | 'description' | 'price' | 'stock' | 'category', string>>
 
-function validate(data: ProductData): Errors {
+/** The problems, in the order of the form. */
+function validate(read: (name: string) => string): Errors {
   const errors: Errors = {}
-  if (!data.name) errors.name = 'Product name is required'
-  if (!data.description) errors.description = 'Product description is required'
-  if (!(data.price > 0)) errors.price = 'Price must be a positive number'
-  if (!data.category) errors.category = 'Category is required'
+  if (!read('name')) errors.name = 'Product name is required'
+  if (!read('description')) errors.description = 'Product description is required'
+  if (!isPrice(read('price')) || Number(read('price')) === 0) {
+    errors.price = 'Price must be more than 0, such as 45 or 45.50'
+  }
+  if (!isWholeNumber(read('stock'), MAX_STOCK)) {
+    errors.stock = 'Stock must be a whole number, 0 or more'
+  }
+  if (!read('category')) errors.category = 'Category is required'
   return errors
 }
 
@@ -30,11 +42,21 @@ export default function ProductForm({
   product,
   submitLabel,
   isSaving,
+  error = null,
   onSubmit,
 }: ProductFormProps) {
   const [images, setImages] = useState(product?.images ?? [])
   const [isUploading, setIsUploading] = useState(false)
+  const [isEdited, setIsEdited] = useState(false)
   const [errors, setErrors] = useState<Errors>({})
+
+  // Asks before closing or reloading the browser tab throws the changes away.
+  useEffect(() => {
+    if (!isEdited) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [isEdited])
 
   // Keep a category that is no longer on offer, rather than blanking it when an old item is edited.
   const categories =
@@ -44,78 +66,100 @@ export default function ProductForm({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const text = (name: string) => String(form.get(name)).trim()
-    const data: ProductData = {
-      name: text('name'),
-      description: text('description'),
-      price: parseFloat(text('price')),
-      category: text('category'),
-      images,
-    }
-    const found = validate(data)
+    const read = readForm(event.currentTarget)
+    const found = validate(read)
     setErrors(found)
-    if (Object.keys(found).length === 0) onSubmit(data)
+    focusFirst(event.currentTarget, found)
+    if (Object.keys(found).length > 0) return
+    onSubmit({
+      name: read('name'),
+      description: read('description'),
+      price: Number(read('price')),
+      category: read('category'),
+      images,
+      stock: Number(read('stock')),
+    })
   }
 
   return (
-    <form onSubmit={handleSubmit} className="product-form card" noValidate>
+    <form
+      onSubmit={handleSubmit}
+      onChange={() => setIsEdited(true)}
+      className="product-form card"
+      noValidate
+    >
       <TextField
-        label="Product Name *"
+        label="Name"
         name="name"
         defaultValue={product?.name}
-        placeholder="Enter product name"
+        maxLength={200}
         error={errors.name}
       />
 
-      <FormField label="Description *" htmlFor="description" error={errors.description}>
+      <FormField label="Description" htmlFor="description" error={errors.description}>
         <textarea
           id="description"
           name="description"
           className="form-input"
-          rows={4}
+          rows={5}
           defaultValue={product?.description}
-          placeholder="Enter product description"
+          maxLength={10_000}
           aria-invalid={!!errors.description}
+          aria-describedby={errors.description && 'description-error'}
         />
       </FormField>
 
       <div className="form-row">
         <TextField
-          label="Price *"
+          label="Price ($)"
           name="price"
           type="number"
           step="0.01"
           min="0"
-          defaultValue={product?.price}
-          placeholder="0.00"
+          defaultValue={product?.price.toFixed(2)}
           error={errors.price}
         />
-        <FormField label="Category *" htmlFor="category" error={errors.category}>
-          <select
-            id="category"
-            name="category"
-            className="form-input"
-            defaultValue={product?.category ?? ''}
-            aria-invalid={!!errors.category}
-          >
-            <option value="">Select a category</option>
-            {categories.map((category) => (
-              <option key={category} value={category}>
-                {capitalize(category)}
-              </option>
-            ))}
-          </select>
-        </FormField>
+        <TextField
+          label="Stock"
+          name="stock"
+          type="number"
+          step="1"
+          min="0"
+          defaultValue={product?.stock ?? 1}
+          error={errors.stock}
+          hint="Goes down by itself when one is sold"
+        />
       </div>
+
+      <FormField label="Category" htmlFor="category" error={errors.category}>
+        <select
+          id="category"
+          name="category"
+          className="form-input"
+          defaultValue={product?.category ?? ''}
+          aria-invalid={!!errors.category}
+          aria-describedby={errors.category && 'category-error'}
+        >
+          <option value="">Select a category</option>
+          {categories.map((category) => (
+            <option key={category} value={category}>
+              {capitalize(category)}
+            </option>
+          ))}
+        </select>
+      </FormField>
 
       <ImageUpload
         images={images}
-        setImages={setImages}
+        setImages={(change) => {
+          setImages(change)
+          setIsEdited(true)
+        }}
         isUploading={isUploading}
         setIsUploading={setIsUploading}
       />
 
+      <FormError error={error} fallback="Could not save the product." />
       <div className="form-actions">
         <Link to="/admin/products" className="button secondary">
           Cancel

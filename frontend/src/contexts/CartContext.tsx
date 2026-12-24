@@ -7,6 +7,7 @@ const STORAGE_KEY = 'seraphany_cart'
 interface CartContextType {
   items: CartItem[]
   itemCount: number
+  /** Item prices as they were when added. Checkout uses the current ones, from useQuote. */
   total: number
   addItem: (item: Omit<CartItem, 'quantity'>) => void
   removeItem: (id: number) => void
@@ -26,9 +27,9 @@ function isCartItem(item: Partial<CartItem> | null): item is CartItem {
   )
 }
 
-function loadCart(): CartItem[] {
+function readCart(json: string | null): CartItem[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+    const saved: unknown = JSON.parse(json ?? '[]')
     return Array.isArray(saved) ? saved.filter(isCartItem) : []
   } catch {
     return []
@@ -36,7 +37,7 @@ function loadCart(): CartItem[] {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState(loadCart)
+  const [items, setItems] = useState(() => readCart(localStorage.getItem(STORAGE_KEY)))
 
   useEffect(() => {
     try {
@@ -45,6 +46,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Storage is full or blocked: the cart still works until the page is closed.
     }
   }, [items])
+
+  // Follow changes made in another tab, or this one would overwrite them.
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) setItems(readCart(event.newValue))
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
 
   const addItem = (added: Omit<CartItem, 'quantity'>) =>
     setItems((current) =>

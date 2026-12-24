@@ -3,15 +3,20 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import type { ReactNode } from 'react'
 import * as api from '../services/api'
 import { queryKeys } from '../services/queryKeys'
-import type { RegisterData, User } from '../types'
-import { authStorage } from '../utils/auth'
+import type { ProfileData, RegisterData, User } from '../types'
+import { isLoggedOut } from '../utils/errors'
 
 interface AuthContextType {
   user: User | null
+  /** True until it is known whether this browser is logged in. */
   isLoading: boolean
+  /** The server could not say who this is. They may well be logged in. */
+  isUnknown: boolean
   login: (email: string, password: string) => Promise<void>
-  logout: () => void
-  register: (userData: RegisterData) => Promise<void>
+  register: (user: RegisterData) => Promise<void>
+  /** Fails when the server can't be reached: the login is then still valid. */
+  logout: () => Promise<void>
+  updateProfile: (profile: ProfileData) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -19,46 +24,43 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(() => authStorage.getToken() !== null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isUnknown, setIsUnknown] = useState(false)
 
-  const logout = useCallback(() => {
-    authStorage.clear()
+  const forgetUser = useCallback(() => {
     setUser(null)
-    // The next person to log in on this browser must not see these orders.
+    setIsUnknown(false)
+    // The next person to log in on this browser must not see any of this.
     queryClient.removeQueries({ queryKey: queryKeys.orders.all })
+    queryClient.removeQueries({ queryKey: queryKeys.admin.all })
   }, [queryClient])
 
-  useEffect(() => api.onSessionExpired(logout), [logout])
+  useEffect(() => api.onSessionExpired(forgetUser), [forgetUser])
 
-  // Restore the session if there is a saved token.
   useEffect(() => {
-    if (!authStorage.getToken()) return
     api
       .getCurrentUser()
       .then(setUser)
-      // An expired token has already logged the user out, through onSessionExpired. After any other
-      // problem, such as the server being down, the token is kept so that a reload can try again.
-      .catch(() => {})
+      .catch((error) => setIsUnknown(!isLoggedOut(error)))
       .finally(() => setIsLoading(false))
   }, [])
 
-  const login = async (email: string, password: string) => {
-    authStorage.setToken(await api.login({ email, password }))
-    try {
-      setUser(await api.getCurrentUser())
-    } catch (error) {
-      logout() // or a login reported as failed would succeed on the next reload
-      throw error
-    }
+  const login = async (email: string, password: string) =>
+    setUser(await api.login({ email, password }))
+
+  const register = async (newUser: RegisterData) => setUser(await api.register(newUser))
+
+  const logout = async () => {
+    await api.logout()
+    forgetUser()
   }
 
-  const register = async (userData: RegisterData) => {
-    await api.register(userData)
-    await login(userData.email, userData.password)
-  }
+  const updateProfile = async (profile: ProfileData) => setUser(await api.updateProfile(profile))
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout, register }}>
+    <AuthContext.Provider
+      value={{ user, isLoading, isUnknown, login, register, logout, updateProfile }}
+    >
       {children}
     </AuthContext.Provider>
   )

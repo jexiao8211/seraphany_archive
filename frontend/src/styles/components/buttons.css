@@ -49,3 +49,19 @@
   display: block;
   width: 100%;
 }
+
+/* A small action or link inside a page's text. */
+.text-link {
+  color: var(--color-primary-dark);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.text-link:hover:not(:disabled) {
+  color: var(--color-text-primary);
+}
+
+.text-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -1,6 +1,7 @@
 @import './styles/variables.css';
 @import './styles/global.css';
 
+@import './styles/components/admin-nav.css';
 @import './styles/components/badge.css';
 @import './styles/components/buttons.css';
 @import './styles/components/footer.css';
@@ -10,14 +11,20 @@
 @import './styles/components/image-upload.css';
 @import './styles/components/order-summary.css';
 @import './styles/components/page.css';
+@import './styles/components/pagination.css';
 @import './styles/components/search.css';
 @import './styles/components/states.css';
 @import './styles/components/toast.css';
 
+@import './styles/pages/account.css';
 @import './styles/pages/admin.css';
+@import './styles/pages/admin-orders.css';
+@import './styles/pages/admin-settings.css';
 @import './styles/pages/auth.css';
 @import './styles/pages/cart.css';
 @import './styles/pages/checkout.css';
+@import './styles/pages/contact.css';
+@import './styles/pages/demo-payment.css';
 @import './styles/pages/info.css';
 @import './styles/pages/orders.css';
 @import './styles/pages/product-detail.css';

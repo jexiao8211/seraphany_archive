@@ -1,75 +1,63 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
+import AuthCard from '../components/AuthCard'
 import { TextField } from '../components/FormField'
+import { FormError } from '../components/FormMessage'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
 import { useReturnPath } from '../hooks/useReturnPath'
-import { getErrorMessage } from '../utils/errors'
+import { useSingleMutation } from '../hooks/useSingleMutation'
 
 export default function LoginPage() {
   const { user, login } = useAuth()
   const returnPath = useReturnPath()
-  const location = useLocation()
+  const { state } = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const logIn = useSingleMutation({ mutationFn: () => login(email, password) })
 
   if (user) return <Navigate to={returnPath} replace />
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    setError('')
-    setIsSubmitting(true)
-    try {
-      await login(email, password)
-    } catch (err) {
-      setError(getErrorMessage(err, 'Could not log in. Please try again.'))
-    } finally {
-      setIsSubmitting(false)
-    }
+    logIn.mutate()
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h1 className="auth-title">Login to Your Account</h1>
-        {error && (
-          <div className="auth-error" role="alert">
-            {error}
-          </div>
-        )}
-        <form onSubmit={handleSubmit}>
-          <TextField
-            label="Email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="your.email@example.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <TextField
-            label="Password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-          <button type="submit" disabled={isSubmitting} className="button primary block">
-            {isSubmitting ? 'Logging in...' : 'Login'}
-          </button>
-        </form>
-        <p className="auth-footer">
-          Don't have an account?{' '}
-          <Link to="/register" state={location.state} className="auth-link">
-            Register here
-          </Link>
-        </p>
-      </div>
-    </div>
+    <AuthCard title="Log in">
+      <FormError error={logIn.error} fallback="Could not log in. Please try again." />
+      <form onSubmit={handleSubmit}>
+        <TextField
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          required
+        />
+        <PasswordField
+          label="Password"
+          name="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <button type="submit" disabled={logIn.isPending} className="button primary block">
+          {logIn.isPending ? 'Logging in...' : 'Log in'}
+        </button>
+      </form>
+      <p className="auth-footer">
+        <Link to="/forgot-password" state={{ ...state, email }} className="auth-link">
+          Forgot your password?
+        </Link>
+      </p>
+      <p className="auth-footer">
+        New here?{' '}
+        <Link to="/register" state={state} className="auth-link">
+          Create an account
+        </Link>
+      </p>
+    </AuthCard>
   )
 }

@@ -1,10 +1,9 @@
 import { AxiosError } from 'axios'
 import type { AxiosResponse } from 'axios'
 import { describe, expect, it } from 'vitest'
-import { API_BASE_URL } from '../config/constants'
 import { getErrorMessage } from '../utils/errors'
-import { formatPrice } from '../utils/format'
-import { getImageUrl, PLACEHOLDER_IMAGE } from '../utils/images'
+import { formatPrice, getCountryName } from '../utils/format'
+import { getImageUrl, getThumbnailUrl, PLACEHOLDER_IMAGE } from '../utils/images'
 
 const apiError = (detail: unknown) =>
   new AxiosError('x', '', undefined, null, { data: { detail } } as AxiosResponse)
@@ -25,11 +24,24 @@ describe('getErrorMessage', () => {
   })
 })
 
-describe('getImageUrl', () => {
-  it('leaves full addresses alone and points paths at the API', () => {
-    expect(getImageUrl('https://example.com/a.jpg')).toBe('https://example.com/a.jpg')
-    expect(getImageUrl('/uploads/a.jpg')).toBe(`${API_BASE_URL}/uploads/a.jpg`)
+describe('image addresses', () => {
+  it('uses the small copy of an uploaded photo in lists', () => {
+    expect(getImageUrl('/uploads/products/a_full.webp')).toBe('/uploads/products/a_full.webp')
+    expect(getThumbnailUrl('/uploads/products/a_full.webp')).toBe('/uploads/products/a_thumb.webp')
+  })
+  it('leaves photos without a small copy alone', () => {
+    expect(getThumbnailUrl('https://example.com/a.jpg')).toBe('https://example.com/a.jpg')
+  })
+  it('stands in for a missing photo', () => {
     expect(getImageUrl(undefined)).toBe(PLACEHOLDER_IMAGE)
+    expect(getThumbnailUrl(null)).toBe(PLACEHOLDER_IMAGE)
+  })
+})
+
+describe('getCountryName', () => {
+  it('names a code, and leaves the text of an old order as it is', () => {
+    expect(getCountryName('US')).toBe('United States')
+    expect(getCountryName('Holland')).toBe('Holland')
   })
 })
 

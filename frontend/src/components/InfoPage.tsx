@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
+import PageTitle from './PageTitle'
 
-/** The layout shared by the text-only pages: About, Rentals and Showroom. */
+/** The layout shared by the plain pages: About, Rentals, Showroom and Contact. */
 export function InfoPage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <article className="info-page">
+      <PageTitle>{title}</PageTitle>
       <h1>{title}</h1>
       {children}
     </article>

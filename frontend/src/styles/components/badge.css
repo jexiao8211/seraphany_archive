@@ -33,3 +33,9 @@
   background-color: var(--color-purple-bg);
   color: var(--color-purple-text);
 }
+
+.badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}

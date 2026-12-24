@@ -1,0 +1,17 @@
+.demo-payment {
+  max-width: 28rem;
+}
+
+.demo-payment .card {
+  margin-top: var(--spacing-xl);
+}
+
+.demo-payment-amount {
+  font-size: var(--font-size-3xl);
+}
+
+.demo-payment-actions {
+  display: grid;
+  gap: var(--spacing-sm);
+  margin: var(--spacing-lg) 0;
+}

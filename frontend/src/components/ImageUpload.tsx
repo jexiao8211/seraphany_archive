@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react'
+import { flushSync } from 'react-dom'
 import { IMAGE_TYPES, MAX_FILE_SIZE_MB, MAX_IMAGES_PER_PRODUCT } from '../config/constants'
-import { useToast } from '../contexts/ToastContext'
 import { uploadProductImages } from '../services/api'
 import { getErrorMessage } from '../utils/errors'
-import { getImageUrl } from '../utils/images'
+import { getThumbnailUrl } from '../utils/images'
+import { ChevronLeftIcon, ChevronRightIcon } from './icons'
 
 interface ImageUploadProps {
   images: string[]
@@ -28,7 +29,8 @@ export default function ImageUpload({
   isUploading,
   setIsUploading,
 }: ImageUploadProps) {
-  const { showError, showWarning } = useToast()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [problems, setProblems] = useState<string[]>([])
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
   const [dropIndex, setDropIndex] = useState<number | null>(null)
@@ -36,26 +38,27 @@ export default function ImageUpload({
   const upload = async (files: File[]) => {
     if (files.length === 0 || isUploading) return
 
-    const problems = files.map(findProblem).filter((problem) => problem !== null)
+    const found = files.map(findProblem).filter((problem) => problem !== null)
     const valid = files.filter((file) => findProblem(file) === null)
     if (images.length + valid.length > MAX_IMAGES_PER_PRODUCT) {
-      showError(`A product can have at most ${MAX_IMAGES_PER_PRODUCT} images.`)
+      setProblems([`A product can have at most ${MAX_IMAGES_PER_PRODUCT} photos.`])
       return
     }
 
+    setProblems([])
     if (valid.length > 0) {
       setIsUploading(true)
       try {
         const result = await uploadProductImages(valid)
         setImages((current) => [...current, ...result.uploaded_paths])
-        problems.push(...result.errors)
+        found.push(...result.errors)
       } catch (error) {
-        showError(getErrorMessage(error, 'Upload failed. Please try again.'))
+        found.push(getErrorMessage(error, 'Upload failed. Please try again.'))
       } finally {
         setIsUploading(false)
       }
     }
-    if (problems.length > 0) showWarning(problems.join(' '))
+    setProblems(found)
   }
 
   const handlePick = (event: ChangeEvent<HTMLInputElement>) => {
@@ -69,6 +72,26 @@ export default function ImageUpload({
     upload(Array.from(event.dataTransfer.files))
   }
 
+  const movePhoto = (from: number, to: number) =>
+    setImages((current) => {
+      const reordered = [...current]
+      const [moved] = reordered.splice(from, 1)
+      reordered.splice(to, 0, moved)
+      return reordered
+    })
+
+  const handleMoveClick = (button: HTMLButtonElement, from: number, to: number) => {
+    if (to < 0 || to >= images.length) return
+    // The browser drops the focus when an element moves. Put it back, to allow pressing again.
+    flushSync(() => movePhoto(from, to))
+    button.focus()
+  }
+
+  const handleRemove = (index: number) => {
+    setImages((current) => current.filter((_, i) => i !== index))
+    inputRef.current?.focus()
+  }
+
   const endReorder = () => {
     setDraggedIndex(null)
     setDropIndex(null)
@@ -76,27 +99,20 @@ export default function ImageUpload({
 
   const handleReorderDrop = (event: DragEvent, targetIndex: number) => {
     event.preventDefault()
-    if (draggedIndex !== null) {
-      setImages((current) => {
-        const reordered = [...current]
-        const [moved] = reordered.splice(draggedIndex, 1)
-        reordered.splice(targetIndex, 0, moved)
-        return reordered
-      })
-    }
+    if (draggedIndex !== null) movePhoto(draggedIndex, targetIndex)
     endReorder()
   }
 
   return (
     <fieldset className="image-upload">
-      <legend className="form-label">Product Images</legend>
+      <legend className="form-label">Photos</legend>
 
       {images.length > 0 && (
         <>
-          <p className="form-hint">Drag to reorder. The first image is the main one.</p>
-          <div className="image-preview-grid">
+          <p className="form-hint">The first one is the main photo.</p>
+          <ul className="image-preview-grid">
             {images.map((image, index) => (
-              <div
+              <li
                 key={image}
                 className={[
                   'image-preview',
@@ -115,18 +131,35 @@ export default function ImageUpload({
                 onDrop={(event) => handleReorderDrop(event, index)}
                 onDragEnd={endReorder}
               >
-                <img src={getImageUrl(image)} alt={`Product ${index + 1}`} draggable={false} />
-                <button
-                  type="button"
-                  onClick={() => setImages((current) => current.filter((_, i) => i !== index))}
-                  className="remove-image-btn"
-                  aria-label={`Remove image ${index + 1}`}
-                >
-                  ×
-                </button>
-              </div>
+                <img src={getThumbnailUrl(image)} alt={`Photo ${index + 1}`} draggable={false} />
+                <div className="image-preview-actions">
+                  <button
+                    type="button"
+                    onClick={(event) => handleMoveClick(event.currentTarget, index, index - 1)}
+                    aria-disabled={index === 0}
+                    aria-label={`Move photo ${index + 1} left`}
+                  >
+                    <ChevronLeftIcon />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => handleMoveClick(event.currentTarget, index, index + 1)}
+                    aria-disabled={index === images.length - 1}
+                    aria-label={`Move photo ${index + 1} right`}
+                  >
+                    <ChevronRightIcon />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(index)}
+                    aria-label={`Remove photo ${index + 1}`}
+                  >
+                    ×
+                  </button>
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </>
       )}
 
@@ -140,6 +173,7 @@ export default function ImageUpload({
         onDrop={handleFileDrop}
       >
         <input
+          ref={inputRef}
           type="file"
           multiple
           accept={IMAGE_TYPES.join(',')}
@@ -152,12 +186,20 @@ export default function ImageUpload({
             'Uploading...'
           ) : (
             <>
-              Drag images here, or <span className="upload-link">browse files</span>
+              Drop photos here, or <span className="upload-link">choose files</span>
             </>
           )}
         </span>
         <span className="form-hint">JPG, PNG or WebP, up to {MAX_FILE_SIZE_MB} MB each</span>
       </label>
+
+      {problems.length > 0 && (
+        <ul className="form-error upload-problems" role="alert">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
     </fieldset>
   )
 }

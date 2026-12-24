@@ -28,7 +28,11 @@ export default function ImageGallery({ product }: { product: Product }) {
       <div className="gallery-track" ref={trackRef} onScroll={handleScroll}>
         {images.map((image, index) => (
           <div key={image ?? 'placeholder'} className="gallery-slide">
-            <img src={getImageUrl(image)} alt={`${product.name} - Image ${index + 1}`} />
+            <img
+              src={getImageUrl(image)}
+              alt={`${product.name} - Image ${index + 1}`}
+              loading={index === 0 ? 'eager' : 'lazy'}
+            />
           </div>
         ))}
       </div>

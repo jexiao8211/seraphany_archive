@@ -1,4 +1,9 @@
 /* Phone layout first; the desktop layout starts at 768px, at the end of the file. */
+/* What gets the focus must not end up under the sticky header. */
+html {
+  scroll-padding-top: 6rem;
+}
+
 .header {
   position: sticky;
   top: 0;
@@ -175,10 +180,6 @@
   background-color: var(--color-bg-secondary);
 }
 
-.mobile-menu-button {
-  color: var(--color-text-secondary);
-}
-
 .mobile-menu-divider {
   height: 1px;
   margin: 1rem 1.5rem;
@@ -193,6 +194,10 @@
 }
 
 @media (min-width: 768px) {
+  html {
+    scroll-padding-top: 14rem;
+  }
+
   .header-container {
     padding: 1.5rem 2rem;
   }

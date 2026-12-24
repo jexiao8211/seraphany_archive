@@ -23,13 +23,46 @@
   text-align: center;
 }
 
-.auth-error {
+/* The answer to a form, on every page that has one */
+.form-alert {
   margin-bottom: var(--spacing-md);
   padding: var(--spacing-md);
   border-radius: var(--radius-md);
   background-color: var(--color-red-bg);
   color: var(--color-red-text);
   font-size: var(--font-size-sm);
+}
+
+.form-success {
+  margin: 0;
+}
+
+.form-alert:focus,
+.form-success:focus {
+  outline: none;
+}
+
+.password-field {
+  position: relative;
+}
+
+.auth-card .password-field .form-input,
+.password-field .form-input {
+  padding-right: 4rem;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 var(--spacing-md);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.password-toggle:hover {
+  color: var(--color-primary);
 }
 
 /* Lighter fields than the checkout and admin forms */
@@ -53,6 +86,10 @@
 .auth-link {
   font-weight: 500;
   color: var(--color-primary);
+}
+
+.auth-footer + .auth-footer {
+  margin-top: var(--spacing-sm);
 }
 
 .auth-link:hover {

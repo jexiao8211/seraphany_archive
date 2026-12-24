@@ -28,6 +28,7 @@
 }
 
 .product-detail-category {
+  display: inline-block;
   font-size: var(--font-size-sm);
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -37,6 +38,14 @@
   margin-bottom: var(--spacing-lg);
   font-size: var(--font-size-2xl);
   color: var(--color-text-primary);
+}
+
+.product-detail-category:hover {
+  color: var(--color-primary);
+}
+
+.product-detail-info p {
+  margin-bottom: var(--spacing-sm);
 }
 
 .add-to-cart-btn {
@@ -57,6 +66,11 @@
   background: var(--color-bg-secondary);
   color: var(--color-text-muted);
   cursor: not-allowed;
+}
+
+.product-detail-info .product-detail-note {
+  margin: var(--spacing-sm) 0 var(--spacing-md);
+  color: var(--color-text-muted);
 }
 
 .product-detail-info .product-detail-description {

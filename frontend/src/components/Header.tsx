@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import { BagIcon, LogOutIcon, SearchIcon, UserIcon } from './icons'
+import { BagIcon, SearchIcon, UserIcon } from './icons'
 import SearchBox from './SearchBox'
 
 const NAV_LINKS = [
@@ -13,7 +13,7 @@ const NAV_LINKS = [
 ]
 
 export default function Header() {
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
   const { itemCount } = useCart()
   const location = useLocation()
   const headerRef = useRef<HTMLElement>(null)
@@ -25,6 +25,15 @@ export default function Header() {
 
   useEffect(closePanel, [location])
 
+  // Closing without choosing anything goes back to the button that opened the panel. There are two
+  // search buttons, one of them hidden, and a hidden one ignores this.
+  const dismissPanel = () => {
+    headerRef.current
+      ?.querySelectorAll<HTMLElement>('[aria-expanded="true"]')
+      .forEach((button) => button.focus())
+    closePanel()
+  }
+
   useEffect(() => {
     const handleMouseDown = (event: MouseEvent) => {
       if (!headerRef.current?.contains(event.target as Node)) closePanel()
@@ -33,9 +42,13 @@ export default function Header() {
     return () => document.removeEventListener('mousedown', handleMouseDown)
   }, [])
 
+  // Logging out is on the account page.
+  const account = user
+    ? { to: '/account', label: 'Your account' }
+    : { to: '/login', label: 'Log in' }
   const accountLinks = [
     ...(user ? [{ to: '/orders', label: 'Orders' }] : []),
-    ...(user?.is_admin ? [{ to: '/admin/products', label: 'Admin' }] : []),
+    ...(user?.is_admin ? [{ to: '/admin', label: 'Admin' }] : []),
   ]
 
   const renderSearchButton = (className: string) => (
@@ -50,7 +63,11 @@ export default function Header() {
   )
 
   return (
-    <header className="header" ref={headerRef}>
+    <header
+      className="header"
+      ref={headerRef}
+      onKeyDown={(event) => event.key === 'Escape' && dismissPanel()}
+    >
       <div className="header-main">
         <div className="header-container">
           <button
@@ -74,25 +91,14 @@ export default function Header() {
 
           <div className="header-right">
             {renderSearchButton('header-mobile-search')}
-            {user ? (
-              <button
-                onClick={logout}
-                className="header-icon-btn header-desktop-only"
-                aria-label="Log out"
-                title="Log out"
-              >
-                <LogOutIcon />
-              </button>
-            ) : (
-              <Link
-                to="/login"
-                className="header-icon-btn header-desktop-only"
-                aria-label="Log in"
-                title="Log in"
-              >
-                <UserIcon />
-              </Link>
-            )}
+            <Link
+              to={account.to}
+              className="header-icon-btn header-desktop-only"
+              aria-label={account.label}
+              title={account.label}
+            >
+              <UserIcon />
+            </Link>
             <Link to="/cart" className="header-icon-btn header-cart-btn" aria-label="Cart">
               <BagIcon />
               {itemCount > 0 && <span className="header-cart-badge">{itemCount}</span>}
@@ -100,7 +106,7 @@ export default function Header() {
           </div>
         </div>
 
-        {openPanel === 'search' && <SearchBox onClose={closePanel} />}
+        {openPanel === 'search' && <SearchBox onNavigate={closePanel} onDismiss={dismissPanel} />}
       </div>
 
       <nav className="header-nav-desktop" aria-label="Main">
@@ -126,21 +132,9 @@ export default function Header() {
             {label}
           </Link>
         ))}
-        {user ? (
-          <button
-            onClick={() => {
-              logout()
-              closePanel()
-            }}
-            className="mobile-menu-link mobile-menu-button"
-          >
-            Log out
-          </button>
-        ) : (
-          <Link to="/login" className="mobile-menu-link">
-            Log in
-          </Link>
-        )}
+        <Link to={account.to} className="mobile-menu-link">
+          {account.label}
+        </Link>
       </nav>
       {openPanel === 'menu' && <div className="header-overlay" onClick={closePanel} />}
     </header>

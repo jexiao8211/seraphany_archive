@@ -16,9 +16,13 @@ export function FormField({ label, htmlFor, error, hint, children }: FormFieldPr
         {label}
       </label>
       {children}
-      {hint && <p className="form-hint">{hint}</p>}
+      {hint && (
+        <p id={`${htmlFor}-hint`} className="form-hint">
+          {hint}
+        </p>
+      )}
       {error && (
-        <span className="form-error" role="alert">
+        <span id={`${htmlFor}-error`} className="form-error" role="alert">
           {error}
         </span>
       )}
@@ -34,9 +38,17 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export function TextField({ label, name, error, hint, ...inputProps }: TextFieldProps) {
+  const describedBy = [error && `${name}-error`, hint && `${name}-hint`].filter(Boolean).join(' ')
   return (
     <FormField label={label} htmlFor={name} error={error} hint={hint}>
-      <input id={name} name={name} className="form-input" aria-invalid={!!error} {...inputProps} />
+      <input
+        id={name}
+        name={name}
+        className="form-input"
+        aria-invalid={!!error}
+        aria-describedby={describedBy || undefined}
+        {...inputProps}
+      />
     </FormField>
   )
 }
