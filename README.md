@@ -205,22 +205,17 @@ npm run build                 # types and production build
 npm run format                # formatting
 ```
 
-## 🚢 Deployment
+## 🚢 Hosting
 
-### Backend (Railway/Render)
+The shop is not online at the moment. Both halves have a Dockerfile, so any host that runs containers
+will do. To put it back online:
 
-1. Set environment variables in your hosting platform
-2. Ensure `DATABASE_URL` points to your production PostgreSQL
-3. Set a long random `SECRET_KEY`. The app refuses to start without one
-4. Configure `CORS_ORIGINS` for your frontend domain
-
-### Frontend (Netlify/Vercel)
-
-1. Set `VITE_API_BASE_URL` to your production API URL
-2. Build with `npm run build`
-3. Deploy the `dist` folder
-
-See `TODO.md` for detailed deployment checklist.
+1. Create a new PostgreSQL database and run `poetry run alembic upgrade head` with `DATABASE_URL`
+   pointing at it.
+2. Backend: set `DATABASE_URL`, a new long random `SECRET_KEY` and `CORS_ORIGINS` (the frontend's
+   address), and leave `DEBUG` off. The app refuses to start without a real `SECRET_KEY`. Mount a
+   volume at `UPLOAD_DIR`, or photos are lost on every deploy.
+3. Frontend: set `VITE_API_BASE_URL` to the backend's address before building.
 
 ## 🏗️ Architecture Decisions
 

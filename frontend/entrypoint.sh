@@ -1,5 +1,5 @@
 #!/bin/sh
-# Entrypoint script for Railway frontend deployment
+# Serves the built site.
 
 # Use PORT from environment or default to 8080
 PORT=${PORT:-8080}

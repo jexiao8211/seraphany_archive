@@ -21,7 +21,7 @@ COPY . .
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh
 
-# Expose port (Railway will set PORT env var dynamically)
+# The host can choose another port through PORT
 EXPOSE 8080
 
 # Use entrypoint script

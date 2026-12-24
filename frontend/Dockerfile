@@ -8,7 +8,7 @@ RUN npm ci
 COPY . .
 
 # Vite writes the API address into the built files, so it has to be known here, not at run time.
-# On Railway, set it under Variables.
+# Pass it as a build argument.
 ARG VITE_API_BASE_URL
 RUN test -n "$VITE_API_BASE_URL" || echo "WARNING: VITE_API_BASE_URL is not set"
 RUN npm run build
