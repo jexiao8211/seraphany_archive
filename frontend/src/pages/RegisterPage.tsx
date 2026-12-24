@@ -1,181 +1,114 @@
-/**
- * Register page
- */
-import React, { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import { TextField } from '../components/FormField'
+import { MIN_PASSWORD_LENGTH } from '../config/constants'
 import { useAuth } from '../contexts/AuthContext'
+import { useReturnPath } from '../hooks/useReturnPath'
+import { getErrorMessage } from '../utils/errors'
 
-const RegisterPage: React.FC = () => {
-  const [formData, setFormData] = useState({
+export default function RegisterPage() {
+  const { user, register } = useAuth()
+  const returnPath = useReturnPath()
+  const location = useLocation()
+  const [values, setValues] = useState({
+    first_name: '',
+    last_name: '',
     email: '',
     password: '',
     confirmPassword: '',
-    first_name: '',
-    last_name: '',
   })
   const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const navigate = useNavigate()
-  const { register } = useAuth()
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    })
-  }
+  if (user) return <Navigate to={returnPath} replace />
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
+  const fieldProps = (name: keyof typeof values) => ({
+    name,
+    value: values[name],
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      setValues({ ...values, [name]: event.target.value }),
+    required: true,
+  })
 
-    // Validation
-    if (formData.password !== formData.confirmPassword) {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    const { confirmPassword, ...newUser } = values
+    if (newUser.password !== confirmPassword) {
       setError('Passwords do not match')
       return
     }
-
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters long')
+    if (newUser.password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters long`)
       return
     }
 
-    setIsLoading(true)
-
+    setError('')
+    setIsSubmitting(true)
     try {
-      await register({
-        email: formData.email,
-        password: formData.password,
-        first_name: formData.first_name,
-        last_name: formData.last_name,
-      })
-      navigate('/products')
-    } catch (err: any) {
-      // Show the actual error message from the backend
-      setError(err.message || 'Registration failed. Please try again.')
+      await register(newUser)
+    } catch (err) {
+      setError(getErrorMessage(err, 'Registration failed. Please try again.'))
     } finally {
-      setIsLoading(false)
+      setIsSubmitting(false)
     }
   }
 
   return (
     <div className="auth-page">
-      <div className="auth-container">
-        <div className="auth-card">
-          <h1 className="auth-title">Create Your Account</h1>
-          
-          {error && (
-            <div className="auth-error">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="auth-form">
-            <div className="auth-form-row">
-              <div className="auth-form-group">
-                <label htmlFor="first_name" className="auth-label">
-                  First Name
-                </label>
-                <input
-                  id="first_name"
-                  name="first_name"
-                  type="text"
-                  value={formData.first_name}
-                  onChange={handleChange}
-                  required
-                  className="auth-input"
-                  placeholder="John"
-                />
-              </div>
-
-              <div className="auth-form-group">
-                <label htmlFor="last_name" className="auth-label">
-                  Last Name
-                </label>
-                <input
-                  id="last_name"
-                  name="last_name"
-                  type="text"
-                  value={formData.last_name}
-                  onChange={handleChange}
-                  required
-                  className="auth-input"
-                  placeholder="Doe"
-                />
-              </div>
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="email" className="auth-label">
-                Email
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="your.email@example.com"
-              />
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="password" className="auth-label">
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-              <p className="auth-hint">Must be at least 6 characters</p>
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="confirmPassword" className="auth-label">
-                Confirm Password
-              </label>
-              <input
-                id="confirmPassword"
-                name="confirmPassword"
-                type="password"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="auth-submit"
-            >
-              {isLoading ? 'Creating account...' : 'Create Account'}
-            </button>
-          </form>
-
-          <div className="auth-footer">
-            <p>
-              Already have an account?{' '}
-              <Link to="/login" className="auth-link">
-                Login here
-              </Link>
-            </p>
+      <div className="auth-card">
+        <h1 className="auth-title">Create Your Account</h1>
+        {error && (
+          <div className="auth-error" role="alert">
+            {error}
           </div>
-        </div>
+        )}
+        <form onSubmit={handleSubmit}>
+          <div className="form-row">
+            <TextField
+              label="First Name"
+              autoComplete="given-name"
+              placeholder="Jane"
+              {...fieldProps('first_name')}
+            />
+            <TextField
+              label="Last Name"
+              autoComplete="family-name"
+              placeholder="Doe"
+              {...fieldProps('last_name')}
+            />
+          </div>
+          <TextField
+            label="Email"
+            type="email"
+            autoComplete="email"
+            placeholder="your.email@example.com"
+            {...fieldProps('email')}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="new-password"
+            hint={`Must be at least ${MIN_PASSWORD_LENGTH} characters`}
+            {...fieldProps('password')}
+          />
+          <TextField
+            label="Confirm Password"
+            type="password"
+            autoComplete="new-password"
+            {...fieldProps('confirmPassword')}
+          />
+          <button type="submit" disabled={isSubmitting} className="button primary block">
+            {isSubmitting ? 'Creating account...' : 'Create Account'}
+          </button>
+        </form>
+        <p className="auth-footer">
+          Already have an account?{' '}
+          <Link to="/login" state={location.state} className="auth-link">
+            Login here
+          </Link>
+        </p>
       </div>
     </div>
   )
 }
-
-export default RegisterPage
-

@@ -1,50 +1,37 @@
-/**
- * Footer component
- * Simplified layout matching Pomchili.com
- */
-import React, { useState } from 'react'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
 
-const Footer: React.FC = () => {
+export default function Footer() {
   const [email, setEmail] = useState('')
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    // TODO: Implement newsletter subscription
-    console.log('Newsletter subscription:', email)
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    // TODO: there is no newsletter service yet, so the address is not saved anywhere.
     setEmail('')
   }
 
   return (
     <footer className="footer">
       <div className="footer-container">
-        <div className="footer-content">
-          <div className="footer-section">
-            <h3 className="footer-title">Subscribe to our newsletter</h3>
-            <form onSubmit={handleSubmit} className="footer-newsletter">
-              <input
-                type="email"
-                placeholder="Email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="footer-newsletter-input"
-                required
-              />
-              <button type="submit" className="footer-newsletter-button">
-                Subscribe
-              </button>
-            </form>
+        <form onSubmit={handleSubmit} className="footer-newsletter">
+          <label htmlFor="newsletter-email">Subscribe to our newsletter</label>
+          <div className="footer-newsletter-row">
+            <input
+              id="newsletter-email"
+              type="email"
+              placeholder="Email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="footer-newsletter-input"
+              required
+            />
+            <button type="submit" className="footer-newsletter-button">
+              Subscribe
+            </button>
           </div>
-        </div>
-
-        <div className="footer-bottom">
-          <p className="footer-copyright">
-            &copy; {new Date().getFullYear()}, Vintage Store
-          </p>
-        </div>
+        </form>
+        <p className="footer-copyright">&copy; {new Date().getFullYear()}, Seraphany Archive</p>
       </div>
     </footer>
   )
 }
-
-export default Footer
-

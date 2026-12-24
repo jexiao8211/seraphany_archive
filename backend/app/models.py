@@ -1,20 +1,36 @@
-"""
-SQLAlchemy models for the Vintage Store
-Based on the original Prisma schema
-"""
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Numeric, Text, Enum as SQLEnum
-from sqlalchemy.orm import declarative_base
-from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
-from datetime import datetime
-from enum import Enum
+"""SQLAlchemy models."""
+
 import json
+from datetime import datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
 
-Base = declarative_base()
+from sqlalchemy import DateTime, ForeignKey, Index, Numeric, String, Text
+from sqlalchemy.engine import Dialect
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.sql import func
+from sqlalchemy.types import TypeDecorator
 
 
-class OrderStatus(str, Enum):
-    """Order status enumeration"""
+class JSONText(TypeDecorator[Any]):
+    """A Text column holding JSON, read and written as plain Python values."""
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
+        return None if value is None else json.dumps(value)
+
+    def process_result_value(self, value: str | None, dialect: Dialect) -> Any:
+        return json.loads(value) if value else None
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class OrderStatus(StrEnum):
     PENDING = "PENDING"
     CONFIRMED = "CONFIRMED"
     SHIPPED = "SHIPPED"
@@ -22,91 +38,75 @@ class OrderStatus(str, Enum):
     CANCELLED = "CANCELLED"
 
 
-class User(Base):
-    """User model for customer accounts"""
+class TimestampMixin:
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class User(TimestampMixin, Base):
     __tablename__ = "users"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    email = Column(String, unique=True, index=True, nullable=False)
-    first_name = Column(String, nullable=False)
-    last_name = Column(String, nullable=False)
-    password = Column(String, nullable=False)  # We'll hash this in the application
-    is_admin = Column(Boolean, default=False, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    
-    # Relationships
-    orders = relationship("Order", back_populates="user", cascade="all, delete-orphan")
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String, unique=True, index=True)
+    first_name: Mapped[str]
+    last_name: Mapped[str]
+    password: Mapped[str]  # hashed, see auth.hash_password
+    is_admin: Mapped[bool] = mapped_column(default=False)
+
+    orders: Mapped[list["Order"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
-class Product(Base):
-    """Product model for vintage items"""
+class Product(TimestampMixin, Base):
     __tablename__ = "products"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, nullable=False)
-    description = Column(Text, nullable=False)
-    price = Column(Numeric(10, 2), nullable=False)  # 10 digits total, 2 decimal places
-    category = Column(String, nullable=False)
-    images = Column(Text)  # JSON string of image URLs
-    is_available = Column(Boolean, default=True, nullable=False)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    
-    # Relationships
-    order_items = relationship("OrderItem", back_populates="product")
-    
-    def get_images(self):
-        """Get images as a list"""
-        if self.images:
-            return json.loads(self.images)
-        return []
-    
-    def set_images(self, images_list):
-        """Set images from a list"""
-        self.images = json.dumps(images_list)
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(Text)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    category: Mapped[str]
+    images: Mapped[list[str] | None] = mapped_column(JSONText)
+    # False means deleted by an admin: hidden from lists, still shown on old links as sold out.
+    is_available: Mapped[bool] = mapped_column(default=True)
 
 
-class Order(Base):
-    """Order model for customer purchases"""
+class Order(TimestampMixin, Base):
     __tablename__ = "orders"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    total_amount = Column(Numeric(10, 2), nullable=False)
-    status = Column(String, default="PENDING", nullable=False)
-    shipping_address = Column(Text)  # JSON string for flexibility
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
-    
-    # Relationships
-    user = relationship("User", back_populates="orders")
-    items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
-    
-    def get_shipping_address(self):
-        """Get shipping address as a dict"""
-        if self.shipping_address:
-            return json.loads(self.shipping_address)
-        return None
-    
-    def set_shipping_address(self, address_dict):
-        """Set shipping address from a dict"""
-        self.shipping_address = json.dumps(address_dict)
+    __table_args__ = (
+        Index("ix_orders_user_id_created_at", "user_id", "created_at"),
+        Index("ix_orders_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    status: Mapped[str] = mapped_column(default=OrderStatus.PENDING.value)
+    shipping_address: Mapped[dict[str, str] | None] = mapped_column(JSONText)
+
+    user: Mapped[User] = relationship(back_populates="orders")
+    items: Mapped[list["OrderItem"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id"
+    )
 
 
 class OrderItem(Base):
-    """OrderItem model for individual items in an order"""
     __tablename__ = "order_items"
-    
-    id = Column(Integer, primary_key=True, index=True)
-    order_id = Column(Integer, ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
-    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
-    quantity = Column(Integer, nullable=False)
-    price = Column(Numeric(10, 2), nullable=False)  # Price at time of purchase
-    product_name = Column(String, nullable=False)  # Denormalized for performance
-    
-    # Relationships
-    order = relationship("Order", back_populates="items")
-    product = relationship("Product", back_populates="order_items")
+    __table_args__ = (
+        Index("ix_order_items_order_id", "order_id"),
+        Index("ix_order_items_product_id", "product_id"),
+    )
 
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
+    quantity: Mapped[int]
+    # Copied from the product so later edits do not rewrite past orders.
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    product_name: Mapped[str]
 
+    order: Mapped[Order] = relationship(back_populates="items")

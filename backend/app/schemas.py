@@ -1,199 +1,173 @@
-"""
-Pydantic schemas for request/response validation
-"""
-from pydantic import BaseModel, EmailStr, Field, field_validator, ConfigDict
-from typing import List, Optional
+"""Request and response bodies."""
+
 from datetime import datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, BeforeValidator, ConfigDict, EmailStr, Field
+
+from .models import OrderStatus
+
+MAX_INT = 2_147_483_647  # what an Integer column can hold
+
+NonEmpty = Annotated[str, Field(min_length=1)]
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+# Matches the Numeric(10, 2) column, so bad prices are a 422 and not a database error.
+Price = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
 
 
-# ============== User Schemas ==============
+class FromModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
-class UserBase(BaseModel):
-    """Base user schema with common fields"""
+
+# ---- Users ----
+
+
+class UserCreate(BaseModel):
     email: EmailStr
-    first_name: str = Field(..., min_length=1, max_length=100)
-    last_name: str = Field(..., min_length=1, max_length=100)
-
-
-class UserCreate(UserBase):
-    """Schema for user registration"""
-    password: str = Field(..., min_length=6, max_length=100)
+    first_name: Name
+    last_name: Name
+    password: str = Field(min_length=8, max_length=100)
 
 
 class UserLogin(BaseModel):
-    """Schema for user login"""
     email: EmailStr
     password: str
 
 
-class UserResponse(UserBase):
-    """Schema for user response (excludes password)"""
+class UserResponse(FromModel):
     id: int
-    is_admin: bool = False
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class TokenResponse(BaseModel):
-    """Schema for JWT token response"""
-    access_token: str
-    token_type: str = "bearer"
+    email: str
+    first_name: str
+    last_name: str
+    is_admin: bool
+    created_at: datetime | None
+    updated_at: datetime | None
 
 
-class TokenRefresh(BaseModel):
-    """Schema for token refresh request"""
-    refresh_token: str
-
-
-# ============== Product Schemas ==============
-
-class ProductBase(BaseModel):
-    """Base product schema"""
-    name: str = Field(..., min_length=1, max_length=200)
-    description: str = Field(..., min_length=1)
-    price: float = Field(..., gt=0)
-    category: str = Field(..., min_length=1, max_length=100)
-    images: List[str] = Field(default_factory=list)
-
-
-class ProductCreate(ProductBase):
-    """Schema for creating a product"""
-    pass
-
-
-class ProductUpdate(BaseModel):
-    """Schema for updating a product (all fields optional)"""
-    name: Optional[str] = Field(None, min_length=1, max_length=200)
-    description: Optional[str] = Field(None, min_length=1)
-    price: Optional[float] = Field(None, gt=0)
-    category: Optional[str] = Field(None, min_length=1, max_length=100)
-    images: Optional[List[str]] = None
-
-
-class ProductResponse(ProductBase):
-    """Schema for product response"""
-    id: int
-    is_available: bool = True
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class ProductListResponse(BaseModel):
-    """Schema for paginated product list"""
-    items: List[ProductResponse]
+class UserListResponse(BaseModel):
+    items: list[UserResponse]
     total: int
     page: int
     limit: int
 
 
-# ============== Order Schemas ==============
+class AdminStatusUpdate(BaseModel):
+    is_admin: bool
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class TokenRefresh(BaseModel):
+    refresh_token: str
+
+
+# ---- Products ----
+
+
+class ProductCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: NonEmpty
+    price: Price
+    category: Name
+    images: list[str] = []
+
+
+class ProductUpdate(ProductCreate):
+    """Any of a product's fields. Only the ones that are sent change."""
+
+    name: str = Field(default="", min_length=1, max_length=200)
+    description: NonEmpty = ""
+    price: Price = Decimal(0)
+    category: Name = ""
+
+
+class ProductResponse(FromModel):
+    id: int
+    name: str
+    description: str
+    price: float
+    category: str
+    images: Annotated[list[str], BeforeValidator(lambda images: images or [])]  # null in old rows
+    is_available: bool
+    created_at: datetime | None
+    updated_at: datetime | None
+
+
+class ProductListResponse(BaseModel):
+    items: list[ProductResponse]
+    total: int
+    page: int
+    limit: int
+
+
+# ---- Orders ----
+
 
 class ShippingAddress(BaseModel):
-    """Schema for shipping address"""
-    street: str = Field(..., min_length=1)
-    city: str = Field(..., min_length=1)
-    state: str = Field(..., min_length=1)
-    zip_code: str = Field(..., min_length=1)
-    country: str = Field(..., min_length=1)
+    street: NonEmpty
+    city: NonEmpty
+    state: NonEmpty
+    zip_code: NonEmpty
+    country: NonEmpty
 
 
 class OrderItemCreate(BaseModel):
-    """Schema for creating an order item"""
-    product_id: int
-    quantity: int = Field(..., gt=0)
-
-    @field_validator('quantity')
-    @classmethod
-    def validate_quantity(cls, v: int) -> int:
-        if v <= 0:
-            raise ValueError('Quantity must be greater than 0')
-        return v
+    product_id: int = Field(ge=1, le=MAX_INT)
+    quantity: int = Field(ge=1, le=MAX_INT)
 
 
 class OrderCreate(BaseModel):
-    """Schema for creating an order"""
-    items: List[OrderItemCreate] = Field(..., min_length=1)
+    items: list[OrderItemCreate] = Field(min_length=1)
     shipping_address: ShippingAddress
 
 
-class OrderItemResponse(BaseModel):
-    """Schema for order item response"""
-    id: Optional[int] = None
+class OrderItemResponse(FromModel):
+    id: int
     product_id: int
     quantity: int
     price: float
     product_name: str
 
 
-class OrderResponse(BaseModel):
-    """Schema for order response"""
+class OrderResponse(FromModel):
     id: int
     user_id: int
     total_amount: float
-    status: str
-    shipping_address: Optional[ShippingAddress] = None
-    items: List[OrderItemResponse] = Field(default_factory=list)
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
+    status: OrderStatus
+    shipping_address: ShippingAddress | None
+    items: list[OrderItemResponse]
+    created_at: datetime | None
+    updated_at: datetime | None
 
 
 class OrderStatusUpdate(BaseModel):
-    """Schema for updating order status"""
-    status: str = Field(..., pattern="^(PENDING|CONFIRMED|SHIPPED|DELIVERED|CANCELLED)$")
+    status: OrderStatus
 
 
 class OrderStatusResponse(BaseModel):
-    """Schema for order status update response"""
     message: str
     order_id: int
-    new_status: str
+    new_status: OrderStatus
 
 
 class OrderCancelResponse(BaseModel):
-    """Schema for order cancellation response"""
     message: str
     order_id: int
-    status: str
+    status: OrderStatus
 
 
-# ============== Upload Schemas ==============
+# ---- Other ----
+
 
 class ImageUploadResponse(BaseModel):
-    """Schema for image upload response"""
-    uploaded_paths: List[str]
-    errors: List[str] = Field(default_factory=list)
+    uploaded_paths: list[str]
+    errors: list[str]
     message: str
 
-
-# ============== Common Schemas ==============
 
 class MessageResponse(BaseModel):
-    """Generic message response"""
     message: str
-
-
-class ErrorResponse(BaseModel):
-    """Error response schema"""
-    detail: str
-
-
-# ============== Admin Schemas ==============
-
-class AdminStatusUpdate(BaseModel):
-    """Schema for updating user admin status"""
-    is_admin: bool
-
-
-class UserListResponse(BaseModel):
-    """Schema for paginated user list"""
-    items: List[UserResponse]
-    total: int
-    page: int
-    limit: int
-

@@ -1,192 +1,147 @@
-/**
- * Admin Products Page - Display all products with admin actions
- */
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { getProducts, deleteProduct } from '../services/api'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import ErrorState from '../components/ErrorState'
+import Loading from '../components/Loading'
+import { CATEGORIES } from '../config/constants'
 import { useToast } from '../contexts/ToastContext'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { deleteProduct, getProducts } from '../services/api'
+import { queryKeys } from '../services/queryKeys'
 import type { Product } from '../types'
-import { getFirstImageUrl } from '../hooks/useImageUrl'
+import { getErrorMessage } from '../utils/errors'
+import { capitalize, formatPrice } from '../utils/format'
+import { getImageUrl } from '../utils/images'
 
-const AdminProductsPage: React.FC = () => {
-  const navigate = useNavigate()
-  const [searchTerm, setSearchTerm] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('')
-  const [deleteLoading, setDeleteLoading] = useState<number | null>(null)
+export default function AdminProductsPage() {
+  const queryClient = useQueryClient()
   const { showSuccess, showError } = useToast()
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState('')
 
-  // Fetch products
-  const { data: products = [], isLoading, error, refetch } = useQuery({
-    queryKey: ['admin-products', searchTerm, categoryFilter],
-    queryFn: () => getProducts({ search: searchTerm, category: categoryFilter || undefined })
+  const filters = {
+    search: useDebouncedValue(search.trim()) || undefined,
+    category: category || undefined,
+  }
+  const { data: products, isError } = useQuery({
+    queryKey: queryKeys.products.list(filters),
+    queryFn: () => getProducts(filters),
+    placeholderData: keepPreviousData,
   })
 
-  const handleDelete = async (productId: number) => {
-    if (!window.confirm('Are you sure you want to delete this product?')) {
-      return
+  const removeProduct = useMutation({
+    mutationFn: (product: Product) => deleteProduct(product.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.products.all })
+      showSuccess('Product deleted')
+    },
+    onError: (error) => showError(getErrorMessage(error, 'Could not delete the product.')),
+  })
+
+  const handleDelete = (product: Product) => {
+    if (window.confirm(`Delete "${product.name}"?`)) removeProduct.mutate(product)
+  }
+
+  const renderProducts = () => {
+    if (!products) {
+      if (!isError) return <Loading message="Loading products..." />
+      return <ErrorState title="Could not load products" message="Please try again in a moment." />
     }
-
-    setDeleteLoading(productId)
-    try {
-      await deleteProduct(productId)
-      refetch() // Refresh the list
-      showSuccess('Product deleted successfully')
-    } catch (error) {
-      console.error('Failed to delete product:', error)
-      showError('Failed to delete product. Please try again.')
-    } finally {
-      setDeleteLoading(null)
-    }
-  }
-
-  const handleEdit = (productId: number) => {
-    navigate(`/admin/products/${productId}/edit`)
-  }
-
-  const handleCreate = () => {
-    navigate('/admin/products/new')
-  }
-
-  if (isLoading) {
+    if (products.length === 0) return <p className="empty-state">No products found</p>
     return (
-      <div className="admin-products-page">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Loading products...</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (error) {
-    return (
-      <div className="admin-products-page">
-        <div className="error-container">
-          <h2>Error loading products</h2>
-          <p>Please try again later.</p>
-        </div>
+      <div className="admin-table-wrapper">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Image</th>
+              <th>Name</th>
+              <th>Category</th>
+              <th>Price</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {products.map((product) => {
+              const isDeleting =
+                removeProduct.isPending && removeProduct.variables.id === product.id
+              return (
+                <tr key={product.id}>
+                  <td>
+                    <img
+                      src={getImageUrl(product.images[0])}
+                      alt=""
+                      className="admin-thumbnail"
+                      loading="lazy"
+                    />
+                  </td>
+                  <td>
+                    <h2 className="admin-product-name">{product.name}</h2>
+                    <p className="admin-product-description">{product.description}</p>
+                  </td>
+                  <td>
+                    <span className="badge">{capitalize(product.category)}</span>
+                  </td>
+                  <td className="admin-product-price">{formatPrice(product.price)}</td>
+                  <td>
+                    <div className="admin-row-actions">
+                      <Link
+                        to={`/admin/products/${product.id}/edit`}
+                        className="button secondary small"
+                      >
+                        Edit
+                      </Link>
+                      <button
+                        onClick={() => handleDelete(product)}
+                        disabled={isDeleting}
+                        className="button danger small"
+                      >
+                        {isDeleting ? 'Deleting...' : 'Delete'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     )
   }
 
   return (
-    <div className="admin-products-page">
-      <div className="admin-header">
-        <h1 className="admin-title">Manage Products</h1>
-        <button 
-          onClick={handleCreate}
-          className="admin-create-button"
-        >
+    <div className="page">
+      <div className="page-header">
+        <h1>Manage Products</h1>
+        <Link to="/admin/products/new" className="button primary">
           Add New Product
-        </button>
+        </Link>
       </div>
 
-      {/* Search and Filter Controls */}
       <div className="admin-controls">
-        <div className="admin-search">
-          <input
-            type="text"
-            placeholder="Search products..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="admin-search-input"
-          />
-        </div>
-        <div className="admin-filter">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="admin-filter-select"
-          >
-            <option value="">All Categories</option>
-            <option value="accessories">Accessories</option>
-            <option value="bags">Bags</option>
-            <option value="coats">Coats</option>
-            <option value="dresses">Dresses</option>
-            <option value="jackets">Jackets</option>
-            <option value="pants">Pants</option>
-            <option value="shoes">Shoes</option>
-            <option value="shorts">Shorts</option>
-            <option value="skirts">Skirts</option>
-            <option value="tops">Tops</option>
-          </select>
-        </div>
+        <input
+          type="search"
+          placeholder="Search products..."
+          aria-label="Search products"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="form-input admin-search"
+        />
+        <select
+          value={category}
+          onChange={(event) => setCategory(event.target.value)}
+          aria-label="Category"
+          className="form-input admin-filter"
+        >
+          <option value="">All Categories</option>
+          {CATEGORIES.map((name) => (
+            <option key={name} value={name}>
+              {capitalize(name)}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {/* Products Table */}
-      <div className="admin-products-table">
-        {products.length === 0 ? (
-          <div className="admin-empty">
-            <p>No products found</p>
-            <button onClick={handleCreate} className="admin-create-button">
-              Add Your First Product
-            </button>
-          </div>
-        ) : (
-          <table className="products-table">
-            <thead>
-              <tr>
-                <th>Image</th>
-                <th>Name</th>
-                <th>Category</th>
-                <th>Price</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product: Product) => (
-                <tr key={product.id}>
-                  <td>
-                    <img
-                      src={getFirstImageUrl(product.images) || 'https://via.placeholder.com/50'}
-                      alt={product.name}
-                      className="product-thumbnail"
-                    />
-                  </td>
-                  <td>
-                    <div className="product-info">
-                      <h3 className="product-name">{product.name}</h3>
-                      <p className="product-description">{product.description}</p>
-                    </div>
-                  </td>
-                  <td>
-                    <span className="product-category">{product.category}</span>
-                  </td>
-                  <td>
-                    <span className="product-price">${product.price.toFixed(2)}</span>
-                  </td>
-                  <td>
-                    <span className={`product-status ${product.is_available ? 'available' : 'unavailable'}`}>
-                      {product.is_available ? 'Available' : 'Unavailable'}
-                    </span>
-                  </td>
-                  <td>
-                    <div className="product-actions">
-                      <button
-                        onClick={() => handleEdit(product.id)}
-                        className="action-button edit-button"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDelete(product.id)}
-                        disabled={deleteLoading === product.id}
-                        className="action-button delete-button"
-                      >
-                        {deleteLoading === product.id ? 'Deleting...' : 'Delete'}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {renderProducts()}
     </div>
   )
 }
-
-export default AdminProductsPage

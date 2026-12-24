@@ -1,36 +1,23 @@
-/**
- * ProtectedRoute component
- * Redirects to login if user is not authenticated
- */
-import React from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import ErrorState from './ErrorState'
+import Loading from './Loading'
 
-interface ProtectedRouteProps {
-  children: React.ReactNode
-}
-
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
+/** Wraps routes that need a login. Sends guests to log in, then back to where they were going. */
+export default function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   const { user, isLoading } = useAuth()
+  const { pathname, search } = useLocation()
 
-  // Show loading state while checking authentication
-  if (isLoading) {
+  if (isLoading) return <Loading />
+  if (!user) return <Navigate to="/login" replace state={{ from: pathname + search }} />
+  if (adminOnly && !user.is_admin) {
     return (
-      <div className="loading-container">
-        <div className="loading-spinner"></div>
-        <p>Loading...</p>
-      </div>
+      <ErrorState title="Access denied" message="You don't have permission to open this page.">
+        <Link to="/" className="button primary">
+          Back to the shop
+        </Link>
+      </ErrorState>
     )
   }
-
-  // Redirect to login if not authenticated
-  if (!user) {
-    return <Navigate to="/login" replace />
-  }
-
-  // Render children if authenticated
-  return <>{children}</>
+  return <Outlet />
 }
-
-export default ProtectedRoute
-

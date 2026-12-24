@@ -1,115 +1,71 @@
-/**
- * Authentication context for managing user state
- */
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { User, RegisterData } from '../types'
 import * as api from '../services/api'
+import { queryKeys } from '../services/queryKeys'
+import type { RegisterData, User } from '../types'
 import { authStorage } from '../utils/auth'
 
 interface AuthContextType {
   user: User | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<void>
-  logout: () => Promise<void>
+  logout: () => void
   register: (userData: RegisterData) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoading, setIsLoading] = useState(() => authStorage.getToken() !== null)
 
-  // Auto-login on app load if token exists
+  const logout = useCallback(() => {
+    authStorage.clear()
+    setUser(null)
+    // The next person to log in on this browser must not see these orders.
+    queryClient.removeQueries({ queryKey: queryKeys.orders.all })
+  }, [queryClient])
+
+  useEffect(() => api.onSessionExpired(logout), [logout])
+
+  // Restore the session if there is a saved token.
   useEffect(() => {
-    const initAuth = async () => {
-      const token = authStorage.getToken()
-      const savedUser = authStorage.getUser()
-
-      if (token && savedUser) {
-        // Try to verify token is still valid by fetching current user
-        try {
-          const currentUser = await api.getCurrentUser()
-          setUser(currentUser)
-          authStorage.setUser(currentUser) // Update saved user data
-        } catch (error) {
-          // Token is invalid, clear auth data
-          authStorage.clearAuth()
-          setUser(null)
-        }
-      }
-      setIsLoading(false)
-    }
-
-    initAuth()
+    if (!authStorage.getToken()) return
+    api
+      .getCurrentUser()
+      .then(setUser)
+      // An expired token has already logged the user out, through onSessionExpired. After any other
+      // problem, such as the server being down, the token is kept so that a reload can try again.
+      .catch(() => {})
+      .finally(() => setIsLoading(false))
   }, [])
 
   const login = async (email: string, password: string) => {
+    authStorage.setToken(await api.login({ email, password }))
     try {
-      // Call login API
-      const tokenData = await api.login({ email, password })
-      
-      // Store token
-      authStorage.setToken(tokenData.access_token)
-      
-      // Fetch user data
-      const userData = await api.getCurrentUser()
-      
-      // Update state and storage
-      setUser(userData)
-      authStorage.setUser(userData)
-    } catch (error: any) {
-      // Clear any partial auth data
-      authStorage.clearAuth()
-      throw new Error(error.response?.data?.detail || 'Login failed')
-    }
-  }
-
-  const logout = async () => {
-    try {
-      // Call logout API (optional, backend may not need it)
-      await api.logout()
+      setUser(await api.getCurrentUser())
     } catch (error) {
-      console.error('Logout API error:', error)
-    } finally {
-      // Always clear local auth data
-      authStorage.clearAuth()
-      setUser(null)
+      logout() // or a login reported as failed would succeed on the next reload
+      throw error
     }
   }
 
   const register = async (userData: RegisterData) => {
-    try {
-      // Call register API
-      await api.register(userData)
-      
-      // After registration, log the user in automatically
-      await login(userData.email, userData.password)
-    } catch (error: any) {
-      throw new Error(error.response?.data?.detail || 'Registration failed')
-    }
+    await api.register(userData)
+    await login(userData.email, userData.password)
   }
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        login,
-        logout,
-        register,
-      }}
-    >
+    <AuthContext.Provider value={{ user, isLoading, login, logout, register }}>
       {children}
     </AuthContext.Provider>
   )
 }
 
-export const useAuth = () => {
+export function useAuth(): AuthContextType {
   const context = useContext(AuthContext)
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider')
   return context
 }

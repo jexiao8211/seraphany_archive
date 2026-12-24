@@ -1,159 +1,103 @@
-/**
- * API service for communicating with the backend
- */
 import axios from 'axios'
-import type { Product, User, ShippingAddress, LoginCredentials, RegisterData, AuthToken, Order } from '../types'
-import { authStorage } from '../utils/auth'
 import { API_BASE_URL } from '../config/constants'
+import type {
+  ImageUploadResult,
+  LoginCredentials,
+  NewOrder,
+  Order,
+  Product,
+  ProductData,
+  RegisterData,
+  User,
+} from '../types'
+import { authStorage } from '../utils/auth'
 
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+const api = axios.create({ baseURL: API_BASE_URL })
+
+api.interceptors.request.use((config) => {
+  const token = authStorage.getToken()
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
 })
 
-// Add request interceptor to include JWT token
-api.interceptors.request.use(
-  (config) => {
-    const token = authStorage.getToken()
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
-    return config
-  },
-  (error) => {
-    return Promise.reject(error)
+let handleSessionExpired = () => {}
+
+/** AuthContext uses this to sign the user out when the API stops accepting their token. */
+export function onSessionExpired(handler: () => void): void {
+  handleSessionExpired = handler
+}
+
+api.interceptors.response.use(undefined, (error) => {
+  if (axios.isAxiosError(error) && error.response?.status === 401 && authStorage.getToken()) {
+    handleSessionExpired()
   }
-)
+  return Promise.reject(error)
+})
 
-// Add response interceptor to handle 401 errors (token expired)
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401) {
-      // Token is invalid or expired
-      authStorage.clearAuth()
-      // Optionally redirect to login
-      if (window.location.pathname !== '/login') {
-        window.location.href = '/login'
-      }
-    }
-    return Promise.reject(error)
-  }
-)
+// Products
 
-// Re-export types for convenience
-export type { Product, User, ShippingAddress, LoginCredentials, RegisterData, AuthToken } from '../types'
-
-// Product API functions
-export const getProducts = async (params?: {
-  page?: number
-  limit?: number
+export interface ProductFilters {
   category?: string
   search?: string
-}): Promise<Product[]> => {
-  const response = await api.get('/products', { params })
-  // Backend returns { items: [...], total, page, pages }
-  // Extract just the items array
-  return response.data.items || response.data
+  limit?: number
 }
 
-export const getProduct = async (id: number): Promise<Product> => {
-  const response = await api.get(`/products/${id}`)
-  return response.data
+export async function getProducts(params: ProductFilters = {}): Promise<Product[]> {
+  const { data } = await api.get<{ items: Product[] }>('/products', { params })
+  return data.items
 }
 
-// Admin product API functions
-export const createProduct = async (productData: {
-  name: string
-  description: string
-  price: number
-  category: string
-  images: string[]
-}): Promise<Product> => {
-  const response = await api.post('/products', productData)
-  return response.data
+export async function getProduct(id: number): Promise<Product> {
+  return (await api.get<Product>(`/products/${id}`)).data
 }
 
-export const updateProduct = async (id: number, productData: {
-  name: string
-  description: string
-  price: number
-  category: string
-  images: string[]
-}): Promise<Product> => {
-  const response = await api.put(`/products/${id}`, productData)
-  return response.data
+export async function createProduct(product: ProductData): Promise<Product> {
+  return (await api.post<Product>('/products', product)).data
 }
 
-export const deleteProduct = async (id: number): Promise<Product> => {
-  const response = await api.delete(`/products/${id}`)
-  return response.data
+export async function updateProduct(id: number, product: ProductData): Promise<Product> {
+  return (await api.put<Product>(`/products/${id}`, product)).data
 }
 
-// Auth API functions
-export const login = async (credentials: LoginCredentials): Promise<AuthToken> => {
-  const response = await api.post('/auth/login', credentials)
-  return response.data
+export async function deleteProduct(id: number): Promise<Product> {
+  return (await api.delete<Product>(`/products/${id}`)).data
 }
 
-export const register = async (userData: RegisterData): Promise<User> => {
-  const response = await api.post('/auth/register', userData)
-  return response.data
+export async function uploadProductImages(files: File[]): Promise<ImageUploadResult> {
+  const form = new FormData()
+  files.forEach((file) => form.append('files', file))
+  return (await api.post<ImageUploadResult>('/upload/product-images', form)).data
 }
 
-export const getCurrentUser = async (): Promise<User> => {
-  const response = await api.get('/auth/me')
-  return response.data
+// Accounts
+
+/** Returns the access token. */
+export async function login(credentials: LoginCredentials): Promise<string> {
+  return (await api.post<{ access_token: string }>('/auth/login', credentials)).data.access_token
 }
 
-export const logout = async (): Promise<void> => {
-  try {
-    await api.post('/auth/logout')
-  } catch (error) {
-    // Even if backend logout fails, clear local storage
-    console.error('Logout error:', error)
-  }
+export async function register(user: RegisterData): Promise<User> {
+  return (await api.post<User>('/auth/register', user)).data
 }
 
-// Order API functions
-export const createOrder = async (orderData: {
-  items: Array<{ product_id: number; quantity: number }>
-  shipping_address: ShippingAddress
-}) => {
-  const response = await api.post('/orders', orderData)
-  return response.data
+export async function getCurrentUser(): Promise<User> {
+  return (await api.get<User>('/auth/me')).data
 }
 
-export const getUserOrders = async (): Promise<Order[]> => {
-  const response = await api.get('/orders')
-  return response.data
+// Orders
+
+export async function createOrder(order: NewOrder): Promise<Order> {
+  return (await api.post<Order>('/orders', order)).data
 }
 
-export const getOrder = async (id: number): Promise<Order> => {
-  const response = await api.get(`/orders/${id}`)
-  return response.data
+export async function getUserOrders(): Promise<Order[]> {
+  return (await api.get<Order[]>('/orders')).data
 }
 
-export const cancelOrder = async (id: number) => {
-  const response = await api.post(`/orders/${id}/cancel`)
-  return response.data
+export async function getOrder(id: number): Promise<Order> {
+  return (await api.get<Order>(`/orders/${id}`)).data
 }
 
-// Image upload functions
-export const uploadProductImages = async (files: File[]): Promise<{uploaded_paths: string[], errors: string[], message: string}> => {
-  const formData = new FormData()
-  files.forEach(file => {
-    formData.append('files', file)
-  })
-  
-  const response = await api.post('/upload/product-images', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  })
-  return response.data
+export async function cancelOrder(id: number): Promise<void> {
+  await api.post(`/orders/${id}/cancel`)
 }
-
-export default api

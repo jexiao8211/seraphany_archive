@@ -1,21 +1,14 @@
 import os
-import sys
 from logging.config import fileConfig
-from dotenv import load_dotenv
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
+from dotenv import load_dotenv
+from sqlalchemy import engine_from_config, pool
 
 from alembic import context
-
-# Add the app directory to the Python path
-sys.path.append(os.path.dirname(os.path.dirname(__file__)))
+from app.models import Base
 
 # Load environment variables from .env file
-load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
-
-# Import our models
-from app.models import Base
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -29,10 +22,10 @@ if config.config_file_name is not None:
 # Set the target metadata for autogenerate support
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url with environment variable if available
-database_url = os.getenv("DATABASE_URL")
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+# The database always comes from DATABASE_URL. "%" is doubled because Alembic's config
+# treats it as interpolation, and URL-encoded passwords contain it.
+database_url = os.environ["DATABASE_URL"]
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -78,9 +71,7 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()

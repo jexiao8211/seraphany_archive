@@ -1,266 +1,110 @@
-"""
-Orders router - handles order creation, retrieval, and status management
-"""
-from fastapi import APIRouter, Depends, HTTPException, status
-from typing import List
+"""Placing, viewing and cancelling orders."""
 
-from ..database import DatabaseService
-from ..dependencies import get_database_service, get_current_user
+from collections.abc import Sequence
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from ..dependencies import CurrentUser, DbSession, RecordId, get_admin_user, get_or_404
+from ..models import Order, OrderItem, OrderStatus, Product, User
 from ..schemas import (
+    OrderCancelResponse,
     OrderCreate,
     OrderResponse,
-    OrderStatusUpdate,
     OrderStatusResponse,
-    OrderCancelResponse,
-    ShippingAddress,
-    UserResponse,
+    OrderStatusUpdate,
 )
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
+CANCELLABLE = (OrderStatus.PENDING, OrderStatus.CONFIRMED)
+MAX_TOTAL = Decimal("99999999.99")  # what the Numeric(10, 2) column can hold
+
+
+def _get_own_order(db: DbSession, order_id: int, user: User) -> Order:
+    order = get_or_404(db, Order, order_id)
+    if order.user_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Access denied. This is not your order.")
+    return order
+
 
 @router.post("", response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
-async def create_order(
-    order: OrderCreate,
-    current_user: UserResponse = Depends(get_current_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Create a new order (requires authentication)."""
-    try:
-        # Validate products exist and are available
-        total_amount = 0.0
-        order_items = []
-        
-        for item in order.items:
-            # Get product details
-            product = db.get_product(item.product_id)
-            if not product:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Product with ID {item.product_id} not found"
-                )
-            
-            if not product.get("is_available", True):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Product {product['name']} is not available"
-                )
-            
-            if item.quantity <= 0:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Quantity must be greater than 0"
-                )
-            
-            # Calculate item total
-            item_total = float(product["price"]) * item.quantity
-            total_amount += item_total
-            
-            order_items.append({
-                "product_id": item.product_id,
-                "quantity": item.quantity,
-                "price": float(product["price"]),
-                "product_name": product["name"]
-            })
-        
-        # Create order data
-        order_data = {
-            "user_id": current_user.id,
-            "total_amount": total_amount,
-            "status": "PENDING",
-            "shipping_address": order.shipping_address.model_dump(),
-            "items": order_items
-        }
-        
-        # Create order in database
-        created_order = db.create_order(order_data)
-        
-        return OrderResponse(
-            id=created_order["id"],
-            user_id=created_order["user_id"],
-            items=created_order["items"],
-            total_amount=created_order["total_amount"],
-            status=created_order["status"],
-            shipping_address=ShippingAddress(**created_order["shipping_address"]),
-            created_at=created_order["created_at"],
-            updated_at=created_order["updated_at"]
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create order: {str(e)}"
+def create_order(body: OrderCreate, user: CurrentUser, db: DbSession) -> Order:
+    items = []
+    for line in body.items:
+        product = db.get(Product, line.product_id)
+        if product is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, f"Product with ID {line.product_id} not found"
+            )
+        if not product.is_available:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, f"Product {product.name} is not available"
+            )
+        items.append(
+            OrderItem(
+                product_id=product.id,
+                quantity=line.quantity,
+                price=product.price,
+                product_name=product.name,
+            )
         )
 
+    total = sum((item.price * item.quantity for item in items), Decimal(0))
+    if total > MAX_TOTAL:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Order total is too large")
 
-@router.get("", response_model=List[OrderResponse])
-async def get_user_orders(
-    current_user: UserResponse = Depends(get_current_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Get current user's orders (requires authentication)."""
-    try:
-        orders = db.get_user_orders(current_user.id)
-        
-        return [
-            OrderResponse(
-                id=order["id"],
-                user_id=order["user_id"],
-                items=order["items"],
-                total_amount=order["total_amount"],
-                status=order["status"],
-                shipping_address=ShippingAddress(**order["shipping_address"]),
-                created_at=order["created_at"],
-                updated_at=order["updated_at"]
-            ) for order in orders
-        ]
-        
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get orders: {str(e)}"
-        )
+    order = Order(
+        user_id=user.id,
+        total_amount=total,
+        shipping_address=body.shipping_address.model_dump(),
+        items=items,
+    )
+    db.add(order)
+    db.commit()
+    return order
+
+
+@router.get("", response_model=list[OrderResponse])
+def list_my_orders(user: CurrentUser, db: DbSession) -> Sequence[Order]:
+    return db.scalars(
+        select(Order)
+        .where(Order.user_id == user.id)
+        .options(selectinload(Order.items))
+        .order_by(Order.created_at.desc(), Order.id.desc())
+    ).all()
 
 
 @router.get("/{order_id}", response_model=OrderResponse)
-async def get_order(
-    order_id: int,
-    current_user: UserResponse = Depends(get_current_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Get a specific order (requires authentication)."""
-    try:
-        order = db.get_order(order_id)
-        
-        if not order:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Order not found"
-            )
-        
-        # Check if the order belongs to the current user
-        if order["user_id"] != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only view your own orders."
-            )
-        
-        return OrderResponse(
-            id=order["id"],
-            user_id=order["user_id"],
-            items=order["items"],
-            total_amount=order["total_amount"],
-            status=order["status"],
-            shipping_address=ShippingAddress(**order["shipping_address"]),
-            created_at=order["created_at"],
-            updated_at=order["updated_at"]
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
+def get_order(order_id: RecordId, user: CurrentUser, db: DbSession) -> Order:
+    return _get_own_order(db, order_id, user)
+
+
+@router.put("/{order_id}/status", dependencies=[Depends(get_admin_user)])
+def update_order_status(
+    order_id: RecordId, body: OrderStatusUpdate, db: DbSession
+) -> OrderStatusResponse:
+    """Move any order to any status (admin only)."""
+    order = get_or_404(db, Order, order_id)
+    order.status = body.status.value
+    db.commit()
+    return OrderStatusResponse(
+        message="Order status updated successfully", order_id=order.id, new_status=body.status
+    )
+
+
+@router.post("/{order_id}/cancel")
+def cancel_order(order_id: RecordId, user: CurrentUser, db: DbSession) -> OrderCancelResponse:
+    """Cancel your own order, up until it ships."""
+    order = _get_own_order(db, order_id, user)
+    if order.status not in CANCELLABLE:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get order: {str(e)}"
+            status.HTTP_400_BAD_REQUEST, f"Cannot cancel order with status: {order.status}"
         )
-
-
-@router.put("/{order_id}/status", response_model=OrderStatusResponse)
-async def update_order_status(
-    order_id: int,
-    status_data: OrderStatusUpdate,
-    current_user: UserResponse = Depends(get_current_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Update order status (requires authentication)."""
-    try:
-        # First check if the order exists and belongs to the user
-        order = db.get_order(order_id)
-        
-        if not order:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Order not found"
-            )
-        
-        if order["user_id"] != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only update your own orders."
-            )
-        
-        # Validate status
-        valid_statuses = ["PENDING", "CONFIRMED", "SHIPPED", "DELIVERED", "CANCELLED"]
-        if status_data.status not in valid_statuses:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid status. Must be one of: {', '.join(valid_statuses)}"
-            )
-        
-        # Update the order status
-        updated_order = db.update_order_status(order_id, status_data.status)
-        
-        return OrderStatusResponse(
-            message="Order status updated successfully",
-            order_id=updated_order["id"],
-            new_status=updated_order["status"]
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update order status: {str(e)}"
-        )
-
-
-@router.post("/{order_id}/cancel", response_model=OrderCancelResponse)
-async def cancel_order(
-    order_id: int,
-    current_user: UserResponse = Depends(get_current_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Cancel an order (requires authentication)."""
-    try:
-        # First check if the order exists and belongs to the user
-        order = db.get_order(order_id)
-        
-        if not order:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Order not found"
-            )
-        
-        if order["user_id"] != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied. You can only cancel your own orders."
-            )
-        
-        # Check if order can be cancelled (not already delivered or cancelled)
-        if order["status"] in ["DELIVERED", "CANCELLED"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Cannot cancel order with status: {order['status']}"
-            )
-        
-        # Cancel the order
-        updated_order = db.update_order_status(order_id, "CANCELLED")
-        
-        return OrderCancelResponse(
-            message="Order cancelled successfully",
-            order_id=updated_order["id"],
-            status=updated_order["status"]
-        )
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to cancel order: {str(e)}"
-        )
-
+    order.status = OrderStatus.CANCELLED.value
+    db.commit()
+    return OrderCancelResponse(
+        message="Order cancelled successfully", order_id=order.id, status=OrderStatus.CANCELLED
+    )

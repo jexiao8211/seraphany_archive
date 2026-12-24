@@ -1,70 +1,41 @@
-/**
- * RelatedProducts component for showing products from the same category
- */
-import React from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { getProducts } from '../services/api'
-import { getFirstImageUrl } from '../hooks/useImageUrl'
+import { queryKeys } from '../services/queryKeys'
 import type { Product } from '../types'
+import { formatPrice } from '../utils/format'
+import { getImageUrl } from '../utils/images'
 
-interface RelatedProductsProps {
-  currentProduct: Product
-}
+const MAX_RELATED = 6
 
-const RelatedProducts: React.FC<RelatedProductsProps> = ({ currentProduct }) => {
-  const { data: allProducts, isLoading } = useQuery({
-    queryKey: ['products', currentProduct.category],
-    queryFn: () => getProducts({ category: currentProduct.category }),
+/** Other products in the same category. Shows nothing while loading or if there are none. */
+export default function RelatedProducts({ currentProduct }: { currentProduct: Product }) {
+  // One extra, because the current product may be among the results.
+  const filters = { category: currentProduct.category, limit: MAX_RELATED + 1 }
+  const { data: products = [] } = useQuery({
+    queryKey: queryKeys.products.list(filters),
+    queryFn: () => getProducts(filters),
   })
+  const related = products
+    .filter((product) => product.id !== currentProduct.id)
+    .slice(0, MAX_RELATED)
 
-  // Filter out current product and limit to 6 items
-  const relatedProducts = allProducts
-    ?.filter(product => product.id !== currentProduct.id)
-    .slice(0, 6) || []
-
-  if (isLoading) {
-    return (
-      <div className="related-products">
-        <h3 className="related-products-title">Related Products</h3>
-        <div className="loading">Loading related products...</div>
-      </div>
-    )
-  }
-
-  if (relatedProducts.length === 0) {
-    return null
-  }
+  if (related.length === 0) return null
 
   return (
-    <div className="related-products">
-      <h3 className="related-products-title">Related Products</h3>
+    <section className="related-products">
+      <h2 className="related-products-title">Related Products</h2>
       <div className="related-products-grid">
-        {relatedProducts.map((product) => (
-          <Link
-            key={product.id}
-            to={`/products/${product.id}`}
-            className="related-product-card"
-          >
-            <div className="product-image-container">
-              <img
-                src={getFirstImageUrl(product.images) || '/placeholder.jpg'}
-                alt={product.name}
-                className="product-image"
-              />
-              {!product.is_available && (
-                <span className="product-sold-out">Sold out</span>
-              )}
+        {related.map((product) => (
+          <Link key={product.id} to={`/products/${product.id}`} className="related-product-card">
+            <div className="related-product-image">
+              <img src={getImageUrl(product.images[0])} alt={product.name} loading="lazy" />
             </div>
-            <div className="product-info">
-              <h4 className="product-name">{product.name}</h4>
-              <p className="product-price">${product.price.toFixed(2)} usd</p>
-            </div>
+            <div className="related-product-name">{product.name}</div>
+            <div className="related-product-price">{formatPrice(product.price)}</div>
           </Link>
         ))}
       </div>
-    </div>
+    </section>
   )
 }
-
-export default RelatedProducts

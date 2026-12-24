@@ -1,171 +1,113 @@
-"""
-Tests for user-related API endpoints.
-Following TDD approach - tests written before implementation.
-"""
+import time
+
+import jwt
 import pytest
-from fastapi.testclient import TestClient
-from app.main import app
-# from app.database import db  # We'll use test_db_service instead
+
+from app.config import settings
 from app.models import User
 
+NEW_USER = {
+    "email": "jane@example.com",
+    "password": "long-enough",
+    "first_name": "Jane",
+    "last_name": "Doe",
+}
 
-class TestUserEndpoints:
-    """Test cases for user API endpoints."""
-    
-    def test_register_user_with_valid_data(self, client, test_db):
-        """Test user registration with valid data."""
-        user_data = {
-            "email": "test@example.com",
-            "password": "securepassword123",
-            "first_name": "John",
-            "last_name": "Doe"
-        }
-        response = client.post("/auth/register", json=user_data)
-        assert response.status_code == 201
-        data = response.json()
-        assert "id" in data
-        assert "email" in data
-        assert "first_name" in data
-        assert "last_name" in data
-        assert "password" not in data  # Password should not be returned
-    
-    def test_register_user_with_existing_email(self, client, test_db):
-        """Test that registering with existing email returns 400."""
-        user_data = {
-            "email": "existing@example.com",
-            "password": "securepassword123",
-            "first_name": "Jane",
-            "last_name": "Doe"
-        }
-        # First registration should succeed
-        response1 = client.post("/auth/register", json=user_data)
-        assert response1.status_code == 201
-        
-        # Second registration with same email should fail
-        response2 = client.post("/auth/register", json=user_data)
-        assert response2.status_code == 400
-        assert "email" in response2.json()["detail"].lower()
-    
-    def test_register_user_with_invalid_email(self, client):
-        """Test that invalid email format returns 422."""
-        user_data = {
-            "email": "invalid-email",
-            "password": "securepassword123",
-            "first_name": "John",
-            "last_name": "Doe"
-        }
-        response = client.post("/auth/register", json=user_data)
-        assert response.status_code == 422  # Pydantic validation error
-    
-    def test_register_user_with_weak_password(self, client):
-        """Test that weak password returns 422 (validation error) or 400."""
-        user_data = {
-            "email": "test@example.com",
-            "password": "123",  # Too short (< 6 chars triggers Pydantic validation)
-            "first_name": "John",
-            "last_name": "Doe"
-        }
-        response = client.post("/auth/register", json=user_data)
-        # 422 for Pydantic validation (< 6 chars), 400 for endpoint validation (< 8 chars)
-        assert response.status_code in [400, 422]
-    
-    def test_login_with_valid_credentials(self, client):
-        """Test login with valid credentials."""
-        # First register a user
-        user_data = {
-            "email": "login@example.com",
-            "password": "securepassword123",
-            "first_name": "John",
-            "last_name": "Doe"
-        }
-        client.post("/auth/register", json=user_data)
-        
-        # Then login
-        login_data = {
-            "email": "login@example.com",
-            "password": "securepassword123"
-        }
-        response = client.post("/auth/login", json=login_data)
-        assert response.status_code == 200
-        data = response.json()
-        assert "access_token" in data
-        assert "token_type" in data
-        assert data["token_type"] == "bearer"
-        # Verify it's a real JWT token (not mock)
-        assert data["access_token"] != "mock_jwt_token"
-    
-    def test_login_with_invalid_credentials(self, client):
-        """Test login with invalid credentials returns 401."""
-        login_data = {
-            "email": "nonexistent@example.com",
-            "password": "wrongpassword"
-        }
-        response = client.post("/auth/login", json=login_data)
-        assert response.status_code == 401
-    
-    def test_get_current_user_requires_authentication(self, client):
-        """Test that GET /auth/me requires authentication."""
-        response = client.get("/auth/me")
-        assert response.status_code == 401  # Changed from 403 to 401 for JWT
-    
-    def test_get_current_user_with_valid_token(self, client, auth_helper):
-        """Test getting current user with valid token."""
-        # Create and login a user
-        user_data, token = auth_helper.create_authenticated_user(
-            email="me@example.com",
-            password="testpass123"
-        )
-        
-        # Test /auth/me with valid token
-        response = client.get("/auth/me", headers=auth_helper.get_auth_headers("me@example.com"))
-        assert response.status_code == 200
-        data = response.json()
-        assert data["email"] == "me@example.com"
-        assert data["first_name"] == "Test"
-        assert data["last_name"] == "User"
-        assert "id" in data
-    
-    def test_logout_requires_authentication(self, client):
-        """Test that POST /auth/logout requires authentication."""
-        response = client.post("/auth/logout")
-        assert response.status_code == 401  # Changed from 403 to 401 for JWT
-    
-    def test_logout_with_valid_token(self, client, auth_helper):
-        """Test logout with valid token."""
-        # Create and login a user
-        user_data, token = auth_helper.create_authenticated_user(
-            email="logout@example.com",
-            password="testpass123"
-        )
-        
-        # Test logout with valid token
-        response = client.post("/auth/logout", headers=auth_helper.get_auth_headers("logout@example.com"))
-        assert response.status_code == 200
-        data = response.json()
-        assert "message" in data
-        assert "logged out" in data["message"].lower()
-    
-    def test_token_refresh(self, client, auth_helper):
-        """Test token refresh functionality."""
-        # Create and login a user
-        user_data, token = auth_helper.create_authenticated_user(
-            email="refresh@example.com",
-            password="testpass123"
-        )
-        
-        # Test token refresh
-        refresh_data = {"refresh_token": token}
-        response = client.post("/auth/refresh", json=refresh_data)
-        assert response.status_code == 200
-        data = response.json()
-        assert "access_token" in data
-        assert "token_type" in data
-        assert data["token_type"] == "bearer"
-        # The token should be valid (may be same if generated at same time)
-        assert len(data["access_token"]) > 0
-    
-    def test_invalid_token_returns_401(self, client):
-        """Test that invalid token returns 401."""
-        headers = {"Authorization": "Bearer invalid_token"}
-        response = client.get("/auth/me", headers=headers)
-        assert response.status_code == 401
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_register_login_and_me(client):
+    registered = client.post("/auth/register", json=NEW_USER)
+    assert registered.status_code == 201
+    assert "password" not in registered.json()
+    assert registered.json()["is_admin"] is False
+
+    token = client.post("/auth/login", json=NEW_USER).json()["access_token"]
+    assert client.get("/auth/me", headers=bearer(token)).json() == registered.json()
+    assert client.post("/auth/logout", headers=bearer(token)).status_code == 200
+
+
+def test_registering_cannot_grant_admin(client):
+    response = client.post("/auth/register", json=NEW_USER | {"is_admin": True})
+    assert response.json()["is_admin"] is False
+
+
+def test_email_is_unique_and_ignores_case(client):
+    client.post("/auth/register", json=NEW_USER | {"email": "Jane@Example.com"})
+    assert client.post("/auth/register", json=NEW_USER).status_code == 400
+    assert (
+        client.post("/auth/login", json=NEW_USER | {"email": "JANE@example.com"}).status_code == 200
+    )
+
+
+def test_accounts_from_before_emails_were_lowercased_still_log_in(client, db):
+    client.post("/auth/register", json=NEW_USER)
+    user = db.query(User).one()
+    user.email = "Jane@example.com"
+    db.commit()
+    assert client.post("/auth/login", json=NEW_USER).status_code == 200
+
+
+@pytest.mark.parametrize("change", [{"email": "nope"}, {"password": "1234567"}, {"first_name": ""}])
+def test_invalid_registration_is_rejected(client, change):
+    assert client.post("/auth/register", json=NEW_USER | change).status_code == 422
+
+
+@pytest.mark.parametrize("change", [{"password": "wrong-password"}, {"email": "who@example.com"}])
+def test_bad_credentials(client, change):
+    client.post("/auth/register", json=NEW_USER)
+    assert client.post("/auth/login", json=NEW_USER | change).status_code == 401
+
+
+def test_refresh_returns_a_working_token(client, customer):
+    old = customer["Authorization"].removeprefix("Bearer ")
+    response = client.post("/auth/refresh", json={"refresh_token": old})
+    assert (
+        client.get("/auth/me", headers=bearer(response.json()["access_token"])).status_code == 200
+    )
+
+
+def in_an_hour() -> int:
+    return int(time.time()) + 3600
+
+
+@pytest.mark.parametrize(
+    "claims, key",
+    [
+        ({"sub": "1", "exp": in_an_hour()}, "some-other-secret-key-of-enough-length"),
+        ({"sub": "1", "exp": 1}, settings.secret_key),
+        ({"sub": "1"}, settings.secret_key),
+        ({"exp": in_an_hour()}, settings.secret_key),
+        ({"sub": "abc", "exp": in_an_hour()}, settings.secret_key),
+        ({"sub": "999", "exp": in_an_hour()}, settings.secret_key),
+    ],
+    ids=["forged", "expired", "no-expiry", "no-user", "bad-user", "deleted-user"],
+)
+def test_bad_tokens_are_rejected(client, customer, claims, key):
+    token = jwt.encode(claims, key, "HS256")
+    assert client.get("/auth/me", headers=bearer(token)).status_code == 401
+    assert client.post("/auth/refresh", json={"refresh_token": token}).status_code == 401
+
+
+def test_requests_without_a_token_are_rejected(client):
+    assert client.get("/auth/me").status_code == 401
+    assert client.post("/auth/logout").status_code == 401
+
+
+def test_admin_user_management(client, admin, customer):
+    assert client.get("/admin/users", headers=customer).status_code == 403
+    listing = client.get("/admin/users", headers=admin).json()
+    assert listing["total"] == 2
+    assert all("password" not in user for user in listing["items"])
+
+    ids = {user["email"]: user["id"] for user in listing["items"]}
+    url = "/admin/users/{}/admin-status".format
+    promote, demote = {"is_admin": True}, {"is_admin": False}
+    assert client.put(url(1), json=promote, headers=customer).status_code == 403
+    assert client.put(url(ids["customer@example.com"]), json=promote, headers=admin).json()[
+        "is_admin"
+    ]
+    assert client.put(url(ids["admin@example.com"]), json=demote, headers=admin).status_code == 400
+    assert client.put(url(999), json=promote, headers=admin).status_code == 404

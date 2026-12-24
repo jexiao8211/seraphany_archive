@@ -1,133 +1,84 @@
-/**
- * Main App Component
- * Sets up routing and context providers
- */
-import React from 'react'
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { AuthProvider, useAuth } from './contexts/AuthContext'
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import Footer from './components/Footer'
+import Header from './components/Header'
+import ProtectedRoute from './components/ProtectedRoute'
+import ScrollToTop from './components/ScrollToTop'
+import { AuthProvider } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import { ToastProvider } from './contexts/ToastContext'
-import Header from './components/Header'
-import Footer from './components/Footer'
-import ProtectedRoute from './components/ProtectedRoute'
-import ProductsPage from './pages/ProductsPage'
-import ProductDetailPage from './pages/ProductDetailPage'
-import CartPage from './pages/CartPage'
-import LoginPage from './pages/LoginPage'
-import RegisterPage from './pages/RegisterPage'
-import AdminProductsPage from './pages/AdminProductsPage'
-import AdminProductCreatePage from './pages/AdminProductCreatePage'
-import AdminProductEditPage from './pages/AdminProductEditPage'
-import CheckoutPage from './pages/CheckoutPage'
-import OrderConfirmationPage from './pages/OrderConfirmationPage'
-import OrdersPage from './pages/OrdersPage'
-import OrderDetailsPage from './pages/OrderDetailsPage'
-import RentalsPage from './pages/RentalsPage'
-import AppointmentsPage from './pages/AppointmentsPage'
 import AboutPage from './pages/AboutPage'
-import AdminRoute from './components/AdminRoute'
+import { AdminProductCreatePage, AdminProductEditPage } from './pages/AdminProductFormPage'
+import AdminProductsPage from './pages/AdminProductsPage'
+import AppointmentsPage from './pages/AppointmentsPage'
+import CartPage from './pages/CartPage'
+import CheckoutPage from './pages/CheckoutPage'
+import LoginPage from './pages/LoginPage'
+import NotFoundPage from './pages/NotFoundPage'
+import OrderConfirmationPage from './pages/OrderConfirmationPage'
+import OrderDetailsPage from './pages/OrderDetailsPage'
+import OrdersPage from './pages/OrdersPage'
+import ProductDetailPage from './pages/ProductDetailPage'
+import ProductsPage from './pages/ProductsPage'
+import RegisterPage from './pages/RegisterPage'
+import RentalsPage from './pages/RentalsPage'
+import { isNotFound } from './utils/errors'
 
-// Create a client for React Query
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode: 'always', // when offline, fail and say so instead of waiting silently
       refetchOnWindowFocus: false,
-      retry: 1,
-      staleTime: 5 * 60 * 1000, // 5 minutes
+      retry: (failures, error) => failures < 1 && !isNotFound(error),
+      staleTime: 5 * 60 * 1000,
     },
   },
 })
 
-// Loading component while auth initializes
-const AppContent: React.FC = () => {
-  const { isLoading } = useAuth()
-
-  if (isLoading) {
-    return (
-      <div className="loading-container">
-        <div className="loading-spinner"></div>
-        <p>Loading...</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className="app-layout">
-      <Header />
-      <main className="main-content">
-        <Routes>
-          <Route path="/" element={<ProductsPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/products/:id" element={<ProductDetailPage />} />
-          <Route path="/cart" element={<CartPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/rentals" element={<RentalsPage />} />
-          <Route path="/appointments" element={<AppointmentsPage />} />
-          <Route path="/about" element={<AboutPage />} />
-          
-          {/* Admin Routes */}
-          <Route path="/admin/products" element={
-            <AdminRoute>
-              <AdminProductsPage />
-            </AdminRoute>
-          } />
-          <Route path="/admin/products/new" element={
-            <AdminRoute>
-              <AdminProductCreatePage />
-            </AdminRoute>
-          } />
-          <Route path="/admin/products/:id/edit" element={
-            <AdminRoute>
-              <AdminProductEditPage />
-            </AdminRoute>
-          } />
-          
-          {/* Checkout Routes */}
-          <Route path="/checkout" element={
-            <ProtectedRoute>
-              <CheckoutPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/order-confirmation/:orderId" element={
-            <ProtectedRoute>
-              <OrderConfirmationPage />
-            </ProtectedRoute>
-          } />
-          
-          {/* Order History Routes */}
-          <Route path="/orders" element={
-            <ProtectedRoute>
-              <OrdersPage />
-            </ProtectedRoute>
-          } />
-          <Route path="/orders/:id" element={
-            <ProtectedRoute>
-              <OrderDetailsPage />
-            </ProtectedRoute>
-          } />
-        </Routes>
-      </main>
-      <Footer />
-    </div>
-  )
-}
-
-function App() {
+export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <Router>
+      <BrowserRouter>
         <AuthProvider>
           <CartProvider>
             <ToastProvider>
-              <AppContent />
+              <ScrollToTop />
+              <div className="app-layout">
+                <Header />
+                <main className="main-content">
+                  <Routes>
+                    <Route path="/" element={<ProductsPage />} />
+                    <Route path="/products" element={<ProductsPage />} />
+                    <Route path="/products/:id" element={<ProductDetailPage />} />
+                    <Route path="/cart" element={<CartPage />} />
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/register" element={<RegisterPage />} />
+                    <Route path="/rentals" element={<RentalsPage />} />
+                    <Route path="/appointments" element={<AppointmentsPage />} />
+                    <Route path="/about" element={<AboutPage />} />
+
+                    <Route element={<ProtectedRoute />}>
+                      <Route path="/checkout" element={<CheckoutPage />} />
+                      <Route path="/order-confirmation/:id" element={<OrderConfirmationPage />} />
+                      <Route path="/orders" element={<OrdersPage />} />
+                      <Route path="/orders/:id" element={<OrderDetailsPage />} />
+                    </Route>
+
+                    <Route element={<ProtectedRoute adminOnly />}>
+                      <Route path="/admin/products" element={<AdminProductsPage />} />
+                      <Route path="/admin/products/new" element={<AdminProductCreatePage />} />
+                      <Route path="/admin/products/:id/edit" element={<AdminProductEditPage />} />
+                    </Route>
+
+                    <Route path="*" element={<NotFoundPage />} />
+                  </Routes>
+                </main>
+                <Footer />
+              </div>
             </ToastProvider>
           </CartProvider>
         </AuthProvider>
-      </Router>
+      </BrowserRouter>
     </QueryClientProvider>
   )
 }
-
-export default App

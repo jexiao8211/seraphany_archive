@@ -1,99 +1,75 @@
-/**
- * Login page
- */
-import React, { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import { TextField } from '../components/FormField'
 import { useAuth } from '../contexts/AuthContext'
+import { useReturnPath } from '../hooks/useReturnPath'
+import { getErrorMessage } from '../utils/errors'
 
-const LoginPage: React.FC = () => {
+export default function LoginPage() {
+  const { user, login } = useAuth()
+  const returnPath = useReturnPath()
+  const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const navigate = useNavigate()
-  const { login } = useAuth()
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  if (user) return <Navigate to={returnPath} replace />
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault()
     setError('')
-    setIsLoading(true)
-
+    setIsSubmitting(true)
     try {
       await login(email, password)
-      navigate('/products')
-    } catch (err: any) {
-      // Show the actual error message from the backend
-      setError(err.message || 'Invalid email or password')
+    } catch (err) {
+      setError(getErrorMessage(err, 'Could not log in. Please try again.'))
     } finally {
-      setIsLoading(false)
+      setIsSubmitting(false)
     }
   }
 
   return (
     <div className="auth-page">
-      <div className="auth-container">
-        <div className="auth-card">
-          <h1 className="auth-title">Login to Your Account</h1>
-          
-          {error && (
-            <div className="auth-error">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="auth-form">
-            <div className="auth-form-group">
-              <label htmlFor="email" className="auth-label">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="auth-input"
-                placeholder="your.email@example.com"
-              />
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="password" className="auth-label">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="auth-submit"
-            >
-              {isLoading ? 'Logging in...' : 'Login'}
-            </button>
-          </form>
-
-          <div className="auth-footer">
-            <p>
-              Don't have an account?{' '}
-              <Link to="/register" className="auth-link">
-                Register here
-              </Link>
-            </p>
+      <div className="auth-card">
+        <h1 className="auth-title">Login to Your Account</h1>
+        {error && (
+          <div className="auth-error" role="alert">
+            {error}
           </div>
-        </div>
+        )}
+        <form onSubmit={handleSubmit}>
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="your.email@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            required
+          />
+          <TextField
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+          <button type="submit" disabled={isSubmitting} className="button primary block">
+            {isSubmitting ? 'Logging in...' : 'Login'}
+          </button>
+        </form>
+        <p className="auth-footer">
+          Don't have an account?{' '}
+          <Link to="/register" state={location.state} className="auth-link">
+            Register here
+          </Link>
+        </p>
       </div>
     </div>
   )
 }
-
-export default LoginPage
-

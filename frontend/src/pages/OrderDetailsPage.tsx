@@ -1,203 +1,82 @@
-/**
- * Order Details Page - Display detailed information about a specific order
- */
-import React from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getOrder, cancelOrder } from '../services/api'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import Loading from '../components/Loading'
+import LoadError from '../components/LoadError'
+import OrderSections from '../components/OrderSections'
+import OrderStatusBadge from '../components/OrderStatusBadge'
+import OrderSummary from '../components/OrderSummary'
 import { useToast } from '../contexts/ToastContext'
-import type { OrderItem } from '../types'
+import { useOrder } from '../hooks/useOrder'
+import { cancelOrder } from '../services/api'
+import { queryKeys } from '../services/queryKeys'
+import type { OrderStatus } from '../types'
+import { getErrorMessage } from '../utils/errors'
+import { formatDate } from '../utils/format'
 
-const OrderDetailsPage: React.FC = () => {
-  const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+const STATUS_DESCRIPTIONS: Record<OrderStatus, string> = {
+  PENDING: 'Your order is being processed.',
+  CONFIRMED: 'Your order has been confirmed and is being prepared.',
+  SHIPPED: 'Your order has been shipped and is on its way.',
+  DELIVERED: 'Your order has been delivered.',
+  CANCELLED: 'Your order has been cancelled.',
+}
+
+export default function OrderDetailsPage() {
   const queryClient = useQueryClient()
   const { showError, showSuccess } = useToast()
-  const orderId = parseInt(id || '0', 10)
+  const { data: order, isLoading, error } = useOrder()
 
-  const { data: order, isLoading, error } = useQuery({
-    queryKey: ['order', orderId],
-    queryFn: () => getOrder(orderId),
-    enabled: !!orderId
+  const cancel = useMutation({
+    mutationFn: cancelOrder,
+    onSuccess: () => showSuccess('Order cancelled'),
+    onError: (err) => showError(getErrorMessage(err, 'Could not cancel the order.')),
+    // Also after a failure: it usually means the order has moved on since this page loaded.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.orders.all }),
   })
 
-  const cancelOrderMutation = useMutation({
-    mutationFn: () => cancelOrder(orderId),
-    onSuccess: () => {
-      showSuccess('Order cancelled successfully')
-      // Refetch the order to get updated status
-      queryClient.invalidateQueries({ queryKey: ['order', orderId] })
-    },
-    onError: (error) => {
-      console.error('Failed to cancel order:', error)
-      showError('Failed to cancel order. Please try again.')
-    }
-  })
-
-  const handleCancelOrder = () => {
-    if (!window.confirm('Are you sure you want to cancel this order?')) {
-      return
-    }
-    cancelOrderMutation.mutate()
-  }
-
-  const handleBackToOrders = () => {
-    navigate('/orders')
-  }
-
-  const handleContinueShopping = () => {
-    navigate('/products')
-  }
-
-  if (isLoading) {
-    return (
-      <div className="order-details-page">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Loading order details...</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (error || !order) {
-    return (
-      <div className="order-details-page">
-        <div className="error-container">
-          <h2>Order not found</h2>
-          <p>The order you're looking for doesn't exist or you don't have permission to view it.</p>
-          <button onClick={handleBackToOrders} className="order-back-button">
-            Back to Orders
-          </button>
-        </div>
-      </div>
-    )
+  if (isLoading) return <Loading message="Loading order details..." />
+  if (!order) {
+    return <LoadError item="order" error={error} backTo="/orders" backLabel="Back to Orders" />
   }
 
   const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED'
+  const handleCancel = () => {
+    if (window.confirm('Are you sure you want to cancel this order?')) cancel.mutate(order.id)
+  }
 
   return (
-    <div className="order-details-page">
-      <div className="order-details-header">
-        <div className="order-details-title-section">
-          <h1 className="order-details-title">Order #{order.id}</h1>
-          <p className="order-details-date">
-            Placed on {new Date(order.created_at).toLocaleDateString()}
-          </p>
+    <div className="page medium">
+      <div className="page-header">
+        <div>
+          <h1>Order #{order.id}</h1>
+          <p>Placed on {formatDate(order.created_at)}</p>
         </div>
-        <div className="order-details-actions">
-          <button 
-            onClick={handleBackToOrders}
-            className="order-back-button"
-          >
+        <div className="page-actions">
+          <Link to="/orders" className="button secondary">
             Back to Orders
-          </button>
+          </Link>
           {canCancel && (
-            <button 
-              onClick={handleCancelOrder}
-              disabled={cancelOrderMutation.isPending}
-              className="order-cancel-button"
-            >
-              {cancelOrderMutation.isPending ? 'Cancelling...' : 'Cancel Order'}
+            <button onClick={handleCancel} disabled={cancel.isPending} className="button danger">
+              {cancel.isPending ? 'Cancelling...' : 'Cancel Order'}
             </button>
           )}
         </div>
       </div>
 
-      <div className="order-details-content">
-        {/* Order Status */}
-        <div className="order-status-section">
-          <h2 className="order-section-title">Order Status</h2>
+      <div className="card-stack">
+        <section className="card">
+          <h2 className="card-title">Order Status</h2>
           <div className="order-status-info">
-            <span className={`order-status-badge ${order.status.toLowerCase()}`}>
-              {order.status}
-            </span>
-            <p className="order-status-description">
-              {order.status === 'PENDING' && 'Your order is being processed.'}
-              {order.status === 'CONFIRMED' && 'Your order has been confirmed and is being prepared.'}
-              {order.status === 'SHIPPED' && 'Your order has been shipped and is on its way.'}
-              {order.status === 'DELIVERED' && 'Your order has been delivered.'}
-              {order.status === 'CANCELLED' && 'Your order has been cancelled.'}
-            </p>
+            <OrderStatusBadge status={order.status} />
+            <p>{STATUS_DESCRIPTIONS[order.status]}</p>
           </div>
-        </div>
-
-        {/* Order Items */}
-        <div className="order-items-section">
-          <h2 className="order-section-title">Items Ordered</h2>
-          <div className="order-items-list">
-            {order.items.map((item: OrderItem, index: number) => (
-              <div key={index} className="order-item-detail">
-                <div className="order-item-info">
-                  <h3 className="order-item-name">{item.product_name}</h3>
-                  <p className="order-item-price">${item.price.toFixed(2)} each</p>
-                </div>
-                <div className="order-item-quantity">
-                  <span>Qty: {item.quantity}</span>
-                </div>
-                <div className="order-item-total">
-                  ${(item.price * item.quantity).toFixed(2)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Order Summary */}
-        <div className="order-summary-section">
-          <h2 className="order-section-title">Order Summary</h2>
-          <div className="order-summary-details">
-            <div className="order-summary-line">
-              <span>Subtotal</span>
-              <span>${order.total_amount.toFixed(2)}</span>
-            </div>
-            <div className="order-summary-line">
-              <span>Shipping</span>
-              <span>Free</span>
-            </div>
-            <div className="order-summary-line">
-              <span>Tax</span>
-              <span>Included</span>
-            </div>
-            <div className="order-summary-divider">
-              <div className="order-summary-total">
-                <span>Total</span>
-                <span>${order.total_amount.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Shipping Address */}
-        <div className="order-shipping-section">
-          <h2 className="order-section-title">Shipping Address</h2>
-          <div className="shipping-address-details">
-            <p>{order.shipping_address.street}</p>
-            <p>
-              {order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.zip_code}
-            </p>
-            <p>{order.shipping_address.country}</p>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="order-details-actions-bottom">
-          <button 
-            onClick={handleBackToOrders}
-            className="order-action-button secondary"
-          >
-            Back to Orders
-          </button>
-          <button 
-            onClick={handleContinueShopping}
-            className="order-action-button primary"
-          >
-            Continue Shopping
-          </button>
-        </div>
+        </section>
+        <OrderSections order={order} />
+        <section className="card">
+          <h2 className="card-title">Order Summary</h2>
+          <OrderSummary total={order.total_amount} />
+        </section>
       </div>
     </div>
   )
 }
-
-export default OrderDetailsPage
