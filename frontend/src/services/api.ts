@@ -170,6 +170,10 @@ export const markOrderDelivered = (id: number) => post<AdminOrder>(`/admin/order
 export const cancelOrderAsAdmin = (id: number) => post<AdminOrder>(`/admin/orders/${id}/cancel`)
 
 /** Tries a failed refund again. For a "manual" payment it records that you paid it back. */
+/** For money that an admin gave back outside the website. */
+export const markOrderRefunded = (id: number) =>
+  post<AdminOrder>(`/admin/orders/${id}/mark-refunded`)
+
 export const retryRefund = (id: number) => post<AdminOrder>(`/admin/orders/${id}/retry-refund`)
 
 export const getUsers = (filters: { page?: number; limit?: number; search?: string } = {}) =>

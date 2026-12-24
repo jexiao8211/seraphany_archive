@@ -27,7 +27,8 @@ from .routers import (
     uploads,
 )
 from .routers import settings as shop_settings
-from .storage import PRODUCTS_DIR
+from .schemas import MAX_IMAGES
+from .storage import MAX_FILE_SIZE, PRODUCTS_DIR
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ log = logging.getLogger(__name__)
 WEBHOOK_PATH = "/api/payments/webhook"
 UPLOAD_PATH = "/api/upload/product-images"
 MAX_BODY = 1024 * 1024
-MAX_UPLOAD_BODY = 11 * settings.max_file_size  # ten photos and the form around them
+MAX_UPLOAD_BODY = (MAX_IMAGES + 1) * MAX_FILE_SIZE  # the photos and the form
 CONTENT_POLICY = (
     "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; "
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"

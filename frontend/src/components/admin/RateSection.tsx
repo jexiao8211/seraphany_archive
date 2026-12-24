@@ -5,9 +5,9 @@ import { flushSync } from 'react-dom'
 import { useToast } from '../../contexts/ToastContext'
 import { queryKeys } from '../../services/queryKeys'
 import { getErrorMessage } from '../../utils/errors'
-import ErrorState from '../ErrorState'
 import { FormError } from '../FormMessage'
 import Loading from '../Loading'
+import RetryError from '../RetryError'
 import { useAdminMutation } from './useAdminMutation'
 
 // Both kinds of rates change what a cart costs, and where the shop delivers.
@@ -42,13 +42,14 @@ export default function RateSection<Rate extends { id: number }, Data>({
   item,
   hint,
   emptyMessage,
-  query: { data: rates, error, isFetching, refetch },
+  query,
   save,
   remove,
   getName,
   renderRate,
   Form,
 }: RateSectionProps<Rate, Data>) {
+  const { data: rates, error } = query
   const { showSuccess, showError } = useToast()
   const [editing, setEditing] = useState<number | 'new' | null>(null)
   const addButtonRef = useRef<HTMLButtonElement>(null)
@@ -84,16 +85,7 @@ export default function RateSection<Rate extends { id: number }, Data>({
 
   if (!rates) {
     if (!error) return <Loading />
-    return (
-      <ErrorState
-        title={`Could not load the ${item}s`}
-        message={getErrorMessage(error, 'Please try again in a moment.')}
-      >
-        <button className="button primary" onClick={() => refetch()} disabled={isFetching}>
-          Try again
-        </button>
-      </ErrorState>
-    )
+    return <RetryError title={`Could not load the ${item}s`} query={query} />
   }
 
   // Someone else may have deleted the rate that was being edited.

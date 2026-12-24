@@ -9,7 +9,7 @@ const STATUS_WORDS: Record<OrderStatus, string> = {
 }
 
 const REFUND_WORDS: Partial<Record<PaymentStatus, string>> = {
-  REFUND_PENDING: 'Refund on its way',
+  REFUND_PENDING: 'Refund pending',
   REFUNDED: 'Refunded',
   REFUND_FAILED: 'Refund delayed',
 }

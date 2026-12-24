@@ -1,11 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import ErrorState from '../components/ErrorState'
 import Loading from '../components/Loading'
 import PageTitle from '../components/PageTitle'
 import Pagination from '../components/Pagination'
 import ProductCard from '../components/ProductCard'
+import RetryError from '../components/RetryError'
 import ShopFilters from '../components/ShopFilters'
 import { getProducts } from '../services/api'
 import { queryKeys } from '../services/queryKeys'
@@ -18,11 +18,12 @@ export default function ProductsPage() {
   const countRef = useRef<HTMLParagraphElement>(null)
 
   const filters = readShopFilters(searchParams)
-  const { data, isError, isPlaceholderData, refetch } = useQuery({
+  const query = useQuery({
     queryKey: queryKeys.products.list(filters),
     queryFn: () => getProducts(filters),
     placeholderData: keepPreviousData,
   })
+  const { data, isError, isPlaceholderData } = query
 
   /** An empty value takes the filter off. Starts again at page 1, unless the change is the page. */
   const changeFilters = (changes: Record<string, string>) =>
@@ -42,30 +43,16 @@ export default function ProductsPage() {
   }
 
   const renderProducts = () => {
-    if (isError) {
-      return (
-        <ErrorState title="Could not load products" message="Please try again in a moment.">
-          <button className="button primary" onClick={() => refetch()}>
-            Try again
-          </button>
-        </ErrorState>
-      )
-    }
+    if (isError) return <RetryError title="Could not load products" query={query} />
     if (!data) return <Loading />
-    if (data.items.length === 0) {
+    if (data.total === 0) {
       return (
         <div className="empty-state">
-          <p>{data.total > 0 ? `There is no page ${filters.page}.` : 'No products found.'}</p>
-          {data.total > 0 ? (
-            <button className="button primary" onClick={() => goToPage(1)}>
-              Back to page 1
-            </button>
-          ) : (
-            searchParams.size > 0 && (
-              <Link to="/products" className="button primary">
-                Show everything
-              </Link>
-            )
+          <p>No products found.</p>
+          {searchParams.size > 0 && (
+            <Link to="/products" className="button primary">
+              Show everything
+            </Link>
           )}
         </div>
       )
@@ -80,12 +67,7 @@ export default function ProductsPage() {
             <ProductCard key={product.id} product={product} />
           ))}
         </div>
-        <Pagination
-          page={filters.page ?? 1}
-          limit={data.limit}
-          total={data.total}
-          onChange={goToPage}
-        />
+        <Pagination page={filters.page} limit={data.limit} total={data.total} onChange={goToPage} />
       </>
     )
   }

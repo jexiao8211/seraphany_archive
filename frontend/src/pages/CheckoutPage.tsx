@@ -4,11 +4,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import AddressFields from '../components/AddressFields'
 import DeliveryOptions from '../components/DeliveryOptions'
 import { FormError } from '../components/FormMessage'
-import ErrorState from '../components/ErrorState'
 import ItemList from '../components/ItemList'
 import Loading from '../components/Loading'
 import OrderSummary from '../components/OrderSummary'
 import PageTitle from '../components/PageTitle'
+import RetryError from '../components/RetryError'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
@@ -226,14 +226,11 @@ export default function CheckoutPage() {
   if (config.isPending || orders.isPending) return <Loading />
   if (!config.data) {
     return (
-      <ErrorState
+      <RetryError
         title="Could not open the checkout"
-        message={getErrorMessage(config.error, 'Your cart is kept. Please try again in a moment.')}
-      >
-        <button onClick={() => config.refetch()} className="button primary">
-          Try again
-        </button>
-      </ErrorState>
+        query={config}
+        message="Your cart is kept. Please try again in a moment."
+      />
     )
   }
 

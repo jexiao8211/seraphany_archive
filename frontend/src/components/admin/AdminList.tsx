@@ -2,10 +2,9 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { Page } from '../../types'
-import { getErrorMessage } from '../../utils/errors'
-import ErrorState from '../ErrorState'
 import Loading from '../Loading'
 import Pagination from '../Pagination'
+import RetryError from '../RetryError'
 
 interface AdminListProps<T> {
   query: UseQueryResult<Page<T>>
@@ -18,12 +17,13 @@ interface AdminListProps<T> {
 
 /** One page of an admin list, or what to show while it is loading, broken or empty. */
 export default function AdminList<T>({
-  query: { data, error, isPlaceholderData, isFetching, refetch },
+  query,
   items,
   emptyMessage,
   onPageChange,
   children,
 }: AdminListProps<T>) {
+  const { data, error, isPlaceholderData } = query
   const listRef = useRef<HTMLDivElement>(null)
   const hasFocus = useRef(false)
 
@@ -37,16 +37,7 @@ export default function AdminList<T>({
 
   if (!data) {
     if (!error) return <Loading message={`Loading ${items}...`} />
-    return (
-      <ErrorState
-        title={`Could not load ${items}`}
-        message={getErrorMessage(error, 'Please try again in a moment.')}
-      >
-        <button className="button primary" onClick={() => refetch()} disabled={isFetching}>
-          Try again
-        </button>
-      </ErrorState>
-    )
+    return <RetryError title={`Could not load ${items}`} query={query} />
   }
   return (
     // Old results stay in place, faded, while new ones load.
@@ -61,7 +52,8 @@ export default function AdminList<T>({
       }}
       aria-busy={isPlaceholderData}
     >
-      {data.items.length > 0 ? children(data.items) : <p className="empty-state">{emptyMessage}</p>}
+      {data.items.length > 0 && children(data.items)}
+      {data.total === 0 && <p className="empty-state">{emptyMessage}</p>}
       <Pagination {...data} onChange={onPageChange} />
     </div>
   )

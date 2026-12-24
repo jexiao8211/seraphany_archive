@@ -4,11 +4,11 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 
-from ..dependencies import DbSession, Limit, Page, RecordId, get_admin_user, get_or_404
+from ..dependencies import DbSession, Limit, Page, RecordId, fetch_page, get_admin_user, get_or_404
 from ..models import Product
-from ..schemas import ProductCreate, ProductListResponse, ProductResponse, ProductUpdate
+from ..schemas import ListPage, ProductCreate, ProductResponse, ProductUpdate
 
 router = APIRouter(tags=["Products"])
 admin_only = [Depends(get_admin_user)]
@@ -50,13 +50,10 @@ def _list(
     if in_stock:
         query = query.where(Product.stock > 0)
 
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    ordered = query.order_by(*SORT_ORDERS[sort])
-    items = db.scalars(ordered.offset((page - 1) * limit).limit(limit)).all()
-    return {"items": items, "total": total, "page": page, "limit": limit}
+    return fetch_page(db, query.order_by(*SORT_ORDERS[sort]), page, limit)
 
 
-@router.get("/products", response_model=ProductListResponse)
+@router.get("/products", response_model=ListPage[ProductResponse])
 def list_products(
     db: DbSession,
     page: Page = 1,
@@ -82,7 +79,7 @@ def list_products(
     )
 
 
-@router.get("/admin/products", response_model=ProductListResponse, dependencies=admin_only)
+@router.get("/admin/products", response_model=ListPage[ProductResponse], dependencies=admin_only)
 def list_products_for_admin(
     db: DbSession,
     page: Page = 1,

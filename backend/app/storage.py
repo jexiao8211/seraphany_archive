@@ -15,6 +15,7 @@ PRODUCTS_DIR = settings.upload_dir / "products"
 PRODUCTS_URL = "/uploads/products/"
 
 FORMATS = ("JPEG", "PNG", "WEBP")
+MAX_FILE_SIZE = 5 * 1024 * 1024
 MAX_PIXELS = 50_000_000  # a small file can unpack into an enormous picture
 TOO_BIG = "The picture has too many pixels"
 FULL_SIZE = 1600
@@ -32,10 +33,8 @@ def save_product_image(content: bytes) -> str:
     It is redrawn as WebP, at most FULL_SIZE wide or tall. That drops anything hidden in the file,
     such as where the photo was taken. A small copy for lists is saved next to it, named _thumb.
     """
-    if len(content) > settings.max_file_size:
-        raise InvalidImage(
-            f"File too large. Maximum size: {settings.max_file_size // (1024 * 1024)}MB"
-        )
+    if len(content) > MAX_FILE_SIZE:
+        raise InvalidImage(f"File too large. Maximum size: {MAX_FILE_SIZE // 1024 // 1024}MB")
     try:
         with Image.open(io.BytesIO(content), formats=FORMATS) as original:
             if original.width * original.height > MAX_PIXELS:

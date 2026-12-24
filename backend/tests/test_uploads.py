@@ -199,7 +199,7 @@ def test_nonsense_in_the_hidden_details_does_not_break_the_upload(client, admin)
 
 
 def test_files_that_are_too_big_are_refused(client, admin, monkeypatch):
-    monkeypatch.setattr(settings, "max_file_size", len(JPG))
+    monkeypatch.setattr(storage, "MAX_FILE_SIZE", len(JPG))
     assert upload(client, admin, JPG).status_code == 201
     response = upload(client, admin, JPG + b"0")
     assert response.status_code == 400 and "too large" in response.json()["detail"]

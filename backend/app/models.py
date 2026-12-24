@@ -18,6 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.engine import Dialect
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 from sqlalchemy.types import TypeDecorator
@@ -205,6 +206,9 @@ class TaxRate(Base):
 # ---- Orders ----
 
 
+MANUAL = "manual"  # the payment provider of an order that an admin marked as paid
+
+
 class Order(TimestampMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (
@@ -259,6 +263,17 @@ class Order(TimestampMixin, Base):
     @property
     def can_cancel(self) -> bool:
         return self.status in (OrderStatus.PENDING, OrderStatus.CONFIRMED)
+
+    @property
+    def can_mark_paid(self) -> bool:
+        return self.payment_status == PaymentStatus.UNPAID and self.status != OrderStatus.CANCELLED
+
+    @hybrid_property
+    def needs_manual_refund(self) -> bool:
+        """The money came outside the website, so an admin has to give it back. Works in SQL too."""
+        return (self.payment_provider == MANUAL) & (
+            self.payment_status == PaymentStatus.REFUND_PENDING
+        )
 
     @property
     def tracking_url(self) -> str | None:

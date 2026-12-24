@@ -5,10 +5,20 @@ interface PaginationProps {
   onChange: (page: number) => void
 }
 
-/** Previous and Next under a list. Shows nothing when everything fits on one page. */
+/** Previous and Next under a list, or a way back when the list has fewer pages than that. */
 export default function Pagination({ page, limit, total, onChange }: PaginationProps) {
-  const pages = Math.ceil(total / limit)
-  if (pages <= 1 && page === 1) return null
+  const pages = Math.max(1, Math.ceil(total / limit))
+  if (page > pages) {
+    return (
+      <div className="empty-state">
+        <p>There is no page {page}.</p>
+        <button className="button primary" onClick={() => onChange(1)}>
+          Back to page 1
+        </button>
+      </div>
+    )
+  }
+  if (pages === 1) return null
   return (
     <nav className="pagination" aria-label="Pages">
       <button
@@ -19,7 +29,7 @@ export default function Pagination({ page, limit, total, onChange }: PaginationP
         Previous
       </button>
       <span>
-        Page {page} of {Math.max(pages, 1)}
+        Page {page} of {pages}
       </span>
       <button
         className="button secondary small"

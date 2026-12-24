@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
+import { readPage } from '../../utils/pages'
 
 /** A list's filters and page number. They live in the address, so Back and reload keep them. */
 export function useListParams() {
@@ -6,7 +7,7 @@ export function useListParams() {
 
   return {
     get: (name: string) => params.get(name) ?? '',
-    page: Math.max(1, Math.trunc(Number(params.get('page'))) || 1),
+    page: readPage(params),
     /** An empty value removes the filter. The list starts again at its first page. */
     setFilter: (name: string, value: string) =>
       setParams(

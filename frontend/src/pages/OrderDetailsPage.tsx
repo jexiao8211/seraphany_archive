@@ -10,6 +10,7 @@ import OrderStatusBadge from '../components/OrderStatusBadge'
 import OrderSummary from '../components/OrderSummary'
 import PageTitle from '../components/PageTitle'
 import PayButton from '../components/PayButton'
+import TrackingLink from '../components/TrackingLink'
 import { useToast } from '../contexts/ToastContext'
 import { useOrder } from '../hooks/useOrder'
 import { usePaymentCheck } from '../hooks/usePaymentCheck'
@@ -21,7 +22,7 @@ import type { Order } from '../types'
 import { formatDate, formatPrice, formatTime } from '../utils/format'
 
 function describe(order: Order): string {
-  if (order.payment_status === 'REFUND_PENDING') return 'Your money is on its way back to you.'
+  if (order.payment_status === 'REFUND_PENDING') return 'We are refunding your payment.'
   if (order.payment_status === 'REFUNDED') return 'We have refunded your payment.'
   if (order.payment_status === 'REFUND_FAILED') {
     return 'Your refund is taking longer than usual. We are looking into it.'
@@ -42,24 +43,6 @@ function describe(order: Order): string {
   return order.expires_at && order.status === 'PENDING'
     ? 'The time to pay has run out, so this order will be cancelled.'
     : 'We will be in touch about payment.'
-}
-
-function Tracking({ order: { carrier, tracking_number, tracking_url } }: { order: Order }) {
-  if (!carrier && !tracking_number) return null
-  const text = [carrier, tracking_number].filter(Boolean).join(' ')
-  return (
-    <p className="order-tracking">
-      Tracking:{' '}
-      {tracking_url ? (
-        <a href={tracking_url} target="_blank" rel="noreferrer" className="text-link">
-          {text}
-          <span className="visually-hidden"> (opens in a new tab)</span>
-        </a>
-      ) : (
-        text
-      )}
-    </p>
-  )
 }
 
 export default function OrderDetailsPage() {
@@ -139,7 +122,11 @@ export default function OrderDetailsPage() {
           )}
           {order.can_pay && !payment.isChecking && !payment.isLate && <PayButton order={order} />}
           {order.status === 'CANCELLED' && <BuyAgainButton order={order} />}
-          <Tracking order={order} />
+          {(order.carrier || order.tracking_number) && (
+            <p className="order-tracking">
+              Tracking: <TrackingLink order={order} />
+            </p>
+          )}
           <OrderProgress order={order} />
         </section>
 

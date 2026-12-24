@@ -191,6 +191,9 @@ export interface AdminOrder extends Order {
   /** "stripe", "demo", or "manual" when an admin marked it as paid. */
   payment_provider: string | null
   payment_ref: string | null
+  can_mark_paid: boolean
+  /** The money came outside the website, so an admin has to pay it back themselves. */
+  needs_manual_refund: boolean
   refunds: Array<{
     id: number
     amount: number

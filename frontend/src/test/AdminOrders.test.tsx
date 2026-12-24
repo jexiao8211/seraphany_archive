@@ -18,6 +18,8 @@ const makeAdminOrder = (overrides: Partial<AdminOrder> = {}): AdminOrder => ({
   customer_email: 'jane@example.com',
   payment_provider: 'stripe',
   payment_ref: 'pi_1',
+  can_mark_paid: false,
+  needs_manual_refund: false,
   refunds: [],
   ...overrides,
 })
@@ -117,11 +119,12 @@ it('asks for word that a payment made outside the website was paid back', async 
     can_cancel: false,
     payment_status: 'REFUND_PENDING',
     payment_provider: 'manual',
+    needs_manual_refund: true,
   })
-  vi.mocked(api.retryRefund).mockResolvedValue({ ...order, payment_status: 'REFUNDED' })
+  vi.mocked(api.markOrderRefunded).mockResolvedValue({ ...order, payment_status: 'REFUNDED' })
   renderOrder(order)
   await userEvent.click(await screen.findByRole('button', { name: 'I have paid it back' }))
-  expect(api.retryRefund).toHaveBeenCalledWith(7)
+  expect(api.markOrderRefunded).toHaveBeenCalledWith(7)
 })
 
 it('prints a packing slip without prices', async () => {

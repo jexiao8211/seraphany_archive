@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import Annotated, Generic, Literal, Self, TypeVar
 from uuid import UUID
 
 from pydantic import (
@@ -21,6 +21,7 @@ from .places import COUNTRIES, US_STATES
 
 MAX_INT = 2_147_483_647  # what an Integer column can hold
 MAX_IMAGES = 10
+Item = TypeVar("Item")
 
 
 def text(max_length: int, min_length: int = 1) -> StringConstraints:
@@ -46,6 +47,15 @@ Fee = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 
 class FromModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+class ListPage(BaseModel, Generic[Item]):
+    """One page of a longer list."""
+
+    items: list[Item]
+    total: int
+    page: int
+    limit: int
 
 
 class MessageResponse(BaseModel):
@@ -93,13 +103,6 @@ class UserResponse(FromModel):
     last_name: str
     is_admin: bool
     created_at: datetime | None
-
-
-class UserListResponse(BaseModel):
-    items: list[UserResponse]
-    total: int
-    page: int
-    limit: int
 
 
 class AdminStatusUpdate(BaseModel):
@@ -154,13 +157,6 @@ class ProductResponse(FromModel):
     is_available: bool
     created_at: datetime | None
     updated_at: datetime | None
-
-
-class ProductListResponse(BaseModel):
-    items: list[ProductResponse]
-    total: int
-    page: int
-    limit: int
 
 
 class ImageUploadResponse(BaseModel):
@@ -351,13 +347,6 @@ class OrderResponse(FromModel):
     updated_at: datetime | None
 
 
-class OrderListResponse(BaseModel):
-    items: list[OrderResponse]
-    total: int
-    page: int
-    limit: int
-
-
 class PaymentStart(BaseModel):
     url: str  # where to send the customer to pay
 
@@ -381,14 +370,9 @@ class AdminOrderResponse(OrderResponse):
     customer_email: str
     payment_provider: str | None
     payment_ref: str | None
+    can_mark_paid: bool
+    needs_manual_refund: bool  # an admin has to pay the customer back themselves
     refunds: list[RefundResponse]
-
-
-class AdminOrderListResponse(BaseModel):
-    items: list[AdminOrderResponse]
-    total: int
-    page: int
-    limit: int
 
 
 class ShipOrder(BaseModel):
@@ -439,13 +423,6 @@ class ContactResponse(FromModel):
     preferred_date: date | None
     is_done: bool
     created_at: datetime
-
-
-class ContactListResponse(BaseModel):
-    items: list[ContactResponse]
-    total: int
-    page: int
-    limit: int
 
 
 class ContactUpdate(BaseModel):

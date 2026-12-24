@@ -1,8 +1,9 @@
 """Shared FastAPI dependencies."""
 
-from typing import Annotated, TypeVar
+from typing import Annotated, Any, TypeVar
 
 from fastapi import Depends, HTTPException, Path, Query, Request, Response, status
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from .auth import SESSION_LIFETIME, find_session, renew_session
@@ -25,6 +26,13 @@ def get_or_404(db: Session, model: type[Record], record_id: int) -> Record:
     if record is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{model.__name__} not found")
     return record
+
+
+def fetch_page(db: Session, query: Select[Any], page: int, limit: int) -> dict[str, Any]:
+    """One page of an ordered query, in the shape of ListPage."""
+    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+    items = db.scalars(query.offset((page - 1) * limit).limit(limit)).all()
+    return {"items": items, "total": total, "page": page, "limit": limit}
 
 
 def set_session_cookie(response: Response, token: str) -> None:

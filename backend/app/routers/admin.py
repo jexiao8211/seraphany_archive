@@ -4,11 +4,20 @@ from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import ordering
-from ..dependencies import AdminUser, DbSession, Limit, Page, RecordId, get_admin_user, get_or_404
+from ..dependencies import (
+    AdminUser,
+    DbSession,
+    Limit,
+    Page,
+    RecordId,
+    fetch_page,
+    get_admin_user,
+    get_or_404,
+)
 from ..models import (
     ContactMessage,
     Order,
@@ -19,17 +28,15 @@ from ..models import (
     RefundStatus,
     User,
 )
-from ..ordering import MANUAL
 from ..schemas import (
     MAX_INT,
-    AdminOrderListResponse,
     AdminOrderResponse,
     AdminStatusUpdate,
     AdminSummary,
+    ListPage,
     OrderResponse,
     RefundResponse,
     ShipOrder,
-    UserListResponse,
     UserResponse,
 )
 from .products import SearchText
@@ -40,11 +47,16 @@ router = APIRouter(prefix="/admin", tags=["Admin"], dependencies=[Depends(get_ad
 # A refund that failed, or that an admin has to pay by hand.
 OWES_MONEY = or_(
     exists().where(Refund.order_id == Order.id, Refund.status == RefundStatus.FAILED),
-    and_(
-        Order.payment_provider == MANUAL,
-        Order.payment_status == PaymentStatus.REFUND_PENDING,
-    ),
+    Order.needs_manual_refund,
 )
+
+
+def _is_person(text: str) -> ColumnElement[bool]:
+    """Whether the text is part of someone's name or email."""
+    full_name = User.first_name + " " + User.last_name
+    return or_(
+        User.email.icontains(text, autoescape=True), full_name.icontains(text, autoescape=True)
+    )
 
 
 def _describe(db: Session, orders: Sequence[Order]) -> list[AdminOrderResponse]:
@@ -60,6 +72,8 @@ def _describe(db: Session, orders: Sequence[Order]) -> list[AdminOrderResponse]:
             customer_email=order.user.email,
             payment_provider=order.payment_provider,
             payment_ref=order.payment_ref,
+            can_mark_paid=order.can_mark_paid,
+            needs_manual_refund=order.needs_manual_refund,
             refunds=refunds[order.id],
         )
         for order in orders
@@ -86,7 +100,7 @@ def get_summary(db: DbSession) -> AdminSummary:
 # ---- Orders ----
 
 
-@router.get("/orders")
+@router.get("/orders", response_model=ListPage[AdminOrderResponse])
 def list_orders(
     db: DbSession,
     page: Page = 1,
@@ -95,7 +109,7 @@ def list_orders(
     payment_status: PaymentStatus | None = None,
     refund_problems: bool = False,
     search: SearchText = None,
-) -> AdminOrderListResponse:
+) -> dict[str, Any]:
     """Search looks for an order number, or part of the customer's name or email."""
     query = select(Order).join(Order.user)
     if status:
@@ -105,25 +119,16 @@ def list_orders(
     if refund_problems:
         query = query.where(OWES_MONEY)
     if text := (search or "").strip():
-        full_name = User.first_name + " " + User.last_name
-        matches = [
-            User.email.icontains(text, autoescape=True),
-            full_name.icontains(text, autoescape=True),
-        ]
+        matches = [_is_person(text)]
         number = text.removeprefix("#")
         if number.isascii() and number.isdigit() and int(number) <= MAX_INT:
             matches.append(Order.id == int(number))
         query = query.where(or_(*matches))
-    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    orders = db.scalars(
-        query.options(
-            selectinload(Order.user), selectinload(Order.items).selectinload(OrderItem.product)
-        )
-        .order_by(Order.created_at.desc(), Order.id.desc())
-        .offset((page - 1) * limit)
-        .limit(limit)
-    ).all()
-    return AdminOrderListResponse(items=_describe(db, orders), total=total, page=page, limit=limit)
+    query = query.options(
+        selectinload(Order.user), selectinload(Order.items).selectinload(OrderItem.product)
+    ).order_by(Order.created_at.desc(), Order.id.desc())
+    found = fetch_page(db, query, page, limit)
+    return found | {"items": _describe(db, found["items"])}
 
 
 @router.get("/orders/{order_id}")
@@ -166,26 +171,24 @@ def retry_refund(order_id: RecordId, db: DbSession) -> AdminOrderResponse:
     return _describe_one(db, order)
 
 
+@router.post("/orders/{order_id}/mark-refunded")
+def mark_refunded(order_id: RecordId, db: DbSession) -> AdminOrderResponse:
+    order = get_or_404(db, Order, order_id)
+    ordering.mark_refunded(db, order)
+    return _describe_one(db, order)
+
+
 # ---- Accounts ----
 
 
-@router.get("/users", response_model=UserListResponse)
+@router.get("/users", response_model=ListPage[UserResponse])
 def list_users(
     db: DbSession, page: Page = 1, limit: Limit = 24, search: SearchText = None
 ) -> dict[str, Any]:
-    query = select(User)
+    query = select(User).order_by(User.created_at.desc(), User.id.desc())
     if text := (search or "").strip():
-        full_name = User.first_name + " " + User.last_name
-        query = query.where(
-            or_(
-                User.email.icontains(text, autoescape=True),
-                full_name.icontains(text, autoescape=True),
-            )
-        )
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    newest_first = query.order_by(User.created_at.desc(), User.id.desc())
-    items = db.scalars(newest_first.offset((page - 1) * limit).limit(limit)).all()
-    return {"items": items, "total": total, "page": page, "limit": limit}
+        query = query.where(_is_person(text))
+    return fetch_page(db, query, page, limit)
 
 
 @router.put("/users/{user_id}/admin-status", response_model=UserResponse)

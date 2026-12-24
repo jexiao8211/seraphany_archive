@@ -60,10 +60,10 @@ describe('what the customer is told', () => {
     ['paid', paid, /^Paid$/, /getting your order ready/],
     ['cancelled', cancelled, /^Cancelled$/, /not charged/],
     [
-      'refund on its way',
+      'refund pending',
       { ...cancelled, payment_status: 'REFUND_PENDING' },
-      /^Refund on its way$/,
-      /on its way back to you/,
+      /^Refund pending$/,
+      /are refunding/,
     ],
     [
       'refund failed',

@@ -1,13 +1,5 @@
 import type { ShippingOption } from '../types'
-import { formatPrice } from '../utils/format'
-
-function formatDays({ min_days: min, max_days: max }: ShippingOption): string {
-  if (min === null && max === null) return ''
-  if (max === null) return `from ${min} days`
-  const days = max === 1 ? '1 day' : `${max} days`
-  if (min === null) return `up to ${days}`
-  return min === max ? days : `${min}–${days}`
-}
+import { formatDays, formatPrice } from '../utils/format'
 
 interface DeliveryOptionsProps {
   options: ShippingOption[]

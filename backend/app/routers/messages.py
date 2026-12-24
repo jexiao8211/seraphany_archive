@@ -6,20 +6,20 @@ import secrets
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import emails
 from ..config import settings
-from ..dependencies import DbSession, Limit, Page, RecordId, get_admin_user, get_or_404
+from ..dependencies import DbSession, Limit, Page, RecordId, fetch_page, get_admin_user, get_or_404
 from ..models import ContactMessage, NewsletterSubscriber
 from ..ratelimit import client_ip
 from ..ratelimit import limit as rate_limit
 from ..schemas import (
     ContactCreate,
-    ContactListResponse,
     ContactResponse,
     ContactUpdate,
+    ListPage,
     MessageResponse,
     NewsletterSignup,
     Unsubscribe,
@@ -39,15 +39,12 @@ def send_message(body: ContactCreate, request: Request, db: DbSession) -> Messag
     return MessageResponse(message="Thank you. We'll get back to you by email.")
 
 
-@router.get("/admin/messages", response_model=ContactListResponse, dependencies=admin_only)
+@router.get("/admin/messages", response_model=ListPage[ContactResponse], dependencies=admin_only)
 def list_messages(
     db: DbSession, page: Page = 1, limit: Limit = 24, done: bool = False
 ) -> dict[str, Any]:
     query = select(ContactMessage).where(ContactMessage.is_done == done)
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
-    newest_first = query.order_by(ContactMessage.id.desc())
-    items = db.scalars(newest_first.offset((page - 1) * limit).limit(limit)).all()
-    return {"items": items, "total": total, "page": page, "limit": limit}
+    return fetch_page(db, query.order_by(ContactMessage.id.desc()), page, limit)
 
 
 @router.put("/admin/messages/{message_id}", response_model=ContactResponse, dependencies=admin_only)

@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from . import emails, pricing
 from .models import (
+    MANUAL,
     Order,
     OrderItem,
     OrderStatus,
@@ -52,7 +53,6 @@ GRACE = timedelta(minutes=5)
 MAX_UNPAID_ORDERS = 3  # or one person could hold the whole shop's stock
 MAX_TOTAL = Decimal("99999999.99")  # what the Numeric(10, 2) column can hold
 REFUND_CLAIM = timedelta(minutes=5)
-MANUAL = "manual"  # paid outside the site, marked by an admin
 
 
 def _conflict(message: str) -> HTTPException:
@@ -461,12 +461,8 @@ def _record_outside_refund(db: Session, result: RefundResult) -> None:
 
 
 def retry_refund(db: Session, order: Order) -> None:
-    """An admin's second try at a refund that failed, or their word that they paid it by hand."""
+    """An admin's second try at a refund that failed."""
     order = lock_order(db, order.id)
-    if order.payment_provider == MANUAL and order.payment_status == PaymentStatus.REFUND_PENDING:
-        order.payment_status = PaymentStatus.REFUNDED.value
-        db.commit()
-        return
     failed = db.scalars(
         select(Refund).where(Refund.order_id == order.id, Refund.status == RefundStatus.FAILED)
     ).all()
@@ -488,6 +484,16 @@ def retry_refund(db: Session, order: Order) -> None:
 # ---- What an admin does ----
 
 
+def mark_refunded(db: Session, order: Order) -> None:
+    """An admin's word that they gave back money that came outside the website."""
+    order = lock_order(db, order.id)
+    if not order.needs_manual_refund:
+        db.rollback()
+        raise _conflict("This order has nothing to pay back by hand")
+    order.payment_status = PaymentStatus.REFUNDED.value
+    db.commit()
+
+
 def mark_paid(db: Session, order: Order) -> None:
     """For money that arrived some other way, such as cash or a bank transfer."""
     if order.status == OrderStatus.PENDING and order.payment_session_id:
@@ -497,7 +503,7 @@ def mark_paid(db: Session, order: Order) -> None:
             settle(db, session)
             return
     order = lock_order(db, order.id)
-    if order.payment_status != PaymentStatus.UNPAID or order.status == OrderStatus.CANCELLED:
+    if not order.can_mark_paid:
         db.rollback()
         raise _conflict("Only an unpaid order can be marked as paid")
     order.payment_status = PaymentStatus.PAID.value

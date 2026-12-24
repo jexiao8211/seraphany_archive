@@ -1,4 +1,4 @@
-// Keep in step with the backend: MAX_FILE_SIZE in config.py and the types in storage.py
+// The limits and states here repeat the backend's rules. Its tests/test_same_rules.py compares them.
 export const MAX_FILE_SIZE_MB = 5
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 export const MAX_IMAGES_PER_PRODUCT = 10
@@ -19,7 +19,6 @@ export const CATEGORIES = [
   'tops',
 ]
 
-// Keep in step with US_STATES in the backend's places.py
 export const US_STATES =
   'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY AA AE AP'.split(
     ' '

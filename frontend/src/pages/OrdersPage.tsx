@@ -1,15 +1,15 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import ErrorState from '../components/ErrorState'
 import ItemList from '../components/ItemList'
 import Loading from '../components/Loading'
 import OrderStatusBadge from '../components/OrderStatusBadge'
 import PageTitle from '../components/PageTitle'
 import Pagination from '../components/Pagination'
 import PayButton from '../components/PayButton'
+import RetryError from '../components/RetryError'
 import { useOrders } from '../hooks/useOrder'
 import type { Order } from '../types'
-import { getErrorMessage } from '../utils/errors'
 import { formatDate, formatPrice } from '../utils/format'
+import { readPage } from '../utils/pages'
 
 function OrderCard({ order }: { order: Order }) {
   return (
@@ -37,8 +37,9 @@ function OrderCard({ order }: { order: Order }) {
 
 export default function OrdersPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const page = Math.max(1, Math.floor(Number(searchParams.get('page'))) || 1)
-  const { data: orders, error, refetch } = useOrders(page)
+  const page = readPage(searchParams)
+  const query = useOrders(page)
+  const { data: orders, error } = query
 
   const goTo = (next: number) => {
     setSearchParams(next === 1 ? {} : { page: String(next) })
@@ -48,16 +49,7 @@ export default function OrdersPage() {
   const renderOrders = () => {
     if (!orders) {
       if (!error) return <Loading />
-      return (
-        <ErrorState
-          title="Could not load your orders"
-          message={getErrorMessage(error, 'Please check your connection.')}
-        >
-          <button onClick={() => refetch()} className="button primary">
-            Try again
-          </button>
-        </ErrorState>
-      )
+      return <RetryError title="Could not load your orders" query={query} />
     }
     if (orders.total === 0) {
       return (

@@ -13,19 +13,12 @@ import {
 } from '../../services/api'
 import { queryKeys } from '../../services/queryKeys'
 import type { ShippingRate, TaxRate } from '../../types'
-import { formatPrice, getCountryName } from '../../utils/format'
+import { formatDays, formatPrice, getCountryName } from '../../utils/format'
 
 const MAX_NAMED = 5
 
 const getTaxPlace = ({ country, state }: TaxRate) =>
   [state, getCountryName(country)].filter(Boolean).join(', ')
-
-function formatDays({ min_days: min, max_days: max }: ShippingRate): string {
-  if (min === null && max === null) return ''
-  if (min === null) return `up to ${max} days`
-  if (max === null) return `from ${min} days`
-  return min === max ? `${min} days` : `${min} to ${max} days`
-}
 
 function RateCountries({ rate, all }: { rate: ShippingRate; all: ShippingRate[] }) {
   if (rate.countries.length === 0) {

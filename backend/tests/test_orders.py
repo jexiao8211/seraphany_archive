@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 
 from app import maintenance
-from app.models import Email, Order, OrderItem, Product, ShippingRate, TaxRate, User, utcnow
+from app.models import Email, Order, OrderItem, Product, Refund, ShippingRate, TaxRate, User, utcnow
 
 from .conftest import ADDRESS
 
@@ -312,7 +312,7 @@ def test_orders_from_before_stock_existed(
     cancelled = client.post(f"/orders/{old.id}/cancel", headers=customer).json()
     assert (cancelled["status"], cancelled["payment_status"]) == ("CANCELLED", "REFUND_PENDING")
     assert stock(dress) == 1
-    done = client.post(f"/admin/orders/{old.id}/retry-refund", headers=admin).json()
+    done = client.post(f"/admin/orders/{old.id}/mark-refunded", headers=admin).json()
     assert done["payment_status"] == "REFUNDED"
 
 
@@ -336,7 +336,9 @@ def test_other_customers_orders_look_missing(client, checkout, login, make_produ
     assert client.request(method, url).status_code == 401
 
 
-@pytest.mark.parametrize("action", ["mark-paid", "ship", "deliver", "cancel", "retry-refund"])
+@pytest.mark.parametrize(
+    "action", ["mark-paid", "ship", "deliver", "cancel", "retry-refund", "mark-refunded"]
+)
 def test_only_admins_manage_orders(client, checkout, customer, admin, make_product, action):
     order_id = checkout(customer, (make_product(), 1)).json()["id"]
     url = f"/admin/orders/{order_id}/{action}"
@@ -379,5 +381,19 @@ def test_admin_sees_money_that_is_owed_by_hand(
         return [order["id"] for order in found["items"]], count
 
     assert owed() == ([by_hand], 1)
-    client.post(f"/admin/orders/{by_hand}/retry-refund", headers=admin)
+    client.post(f"/admin/orders/{by_hand}/mark-refunded", headers=admin)
     assert owed() == ([], 0)
+
+
+def test_retrying_a_refund_never_counts_as_paying_back_by_hand(
+    client, checkout, customer, admin, make_product, db
+):
+    """Paid by hand, and also by a card payment whose refund then failed."""
+    order_id = checkout(customer, (make_product(), 1)).json()["id"]
+    client.post(f"/admin/orders/{order_id}/mark-paid", headers=admin)
+    client.post(f"/admin/orders/{order_id}/cancel", headers=admin)
+    db.add(Refund(order_id=order_id, provider="demo", payment_ref="x", amount=10, status="FAILED"))
+    db.commit()
+    order = client.post(f"/admin/orders/{order_id}/retry-refund", headers=admin).json()
+    assert [refund["status"] for refund in order["refunds"]] == ["SUCCEEDED"]
+    assert order["needs_manual_refund"] and order["payment_status"] == "REFUND_PENDING"

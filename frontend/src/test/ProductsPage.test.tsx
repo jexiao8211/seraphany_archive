@@ -54,6 +54,7 @@ describe('ProductsPage', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Hide sold out' }))
     expect(address()).toBe('?search=a&category=bags&sort=price_asc&in_stock=true')
     expect(api.getProducts).toHaveBeenLastCalledWith({
+      page: 1,
       search: 'a',
       category: 'bags',
       sort: 'price_asc',
@@ -77,12 +78,12 @@ describe('ProductsPage', () => {
   it('ignores what makes no sense in the address', async () => {
     renderShop('/products?page=0&sort=toString&min_price=cheap&max_price=1.005&in_stock=maybe')
     await screen.findByText('Silk Dress')
-    expect(api.getProducts).toHaveBeenCalledWith({})
+    expect(api.getProducts).toHaveBeenCalledWith({ page: 1 })
   })
 
   it('offers a way back from a page past the end', async () => {
     vi.mocked(api.getProducts).mockImplementation(async ({ page } = {}) =>
-      page ? makePage([], 2) : makePage([dress, bag])
+      page === 1 ? makePage([dress, bag]) : makePage([], 2)
     )
     renderShop('/products?page=9')
     await userEvent.click(await screen.findByRole('button', { name: 'Back to page 1' }))

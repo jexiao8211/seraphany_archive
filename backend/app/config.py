@@ -32,7 +32,6 @@ class Settings(BaseSettings):
 
     session_days: int = 30
     upload_dir: Path = Path("uploads")
-    max_file_size: int = 5 * 1024 * 1024
 
     # Payments: without a key, checkout is closed (or uses demo payments when DEBUG is on).
     stripe_secret_key: SecretStr | None = None

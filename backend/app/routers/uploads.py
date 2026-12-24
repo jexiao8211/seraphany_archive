@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
-from ..config import settings
+from .. import storage
 from ..dependencies import get_admin_user
 from ..schemas import MAX_IMAGES, ImageUploadResponse
 from ..storage import InvalidImage, save_product_image
@@ -23,7 +23,7 @@ def upload_product_images(files: list[UploadFile]) -> ImageUploadResponse:
     errors: list[str] = []
     for file in files:
         # One byte past the limit is enough to know a file is too large.
-        content = file.file.read(settings.max_file_size + 1)
+        content = file.file.read(storage.MAX_FILE_SIZE + 1)
         try:
             uploaded_paths.append(save_product_image(content))
         except InvalidImage as error:

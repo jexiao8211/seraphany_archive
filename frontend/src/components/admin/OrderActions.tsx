@@ -5,6 +5,7 @@ import {
   cancelOrderAsAdmin,
   markOrderDelivered,
   markOrderPaid,
+  markOrderRefunded,
   retryRefund,
   shipOrder,
 } from '../../services/api'
@@ -12,11 +13,12 @@ import { queryKeys } from '../../services/queryKeys'
 import type { AdminOrder, Shipment } from '../../types'
 import { formatDate, formatPrice, formatTime } from '../../utils/format'
 import { FormError } from '../FormMessage'
+import TrackingLink from '../TrackingLink'
 import ShipForm from './ShipForm'
 import { useAdminMutation } from './useAdminMutation'
 
-function getHeading(order: AdminOrder, needsManualRefund: boolean): string {
-  if (needsManualRefund) return 'Pay the customer back'
+function getHeading(order: AdminOrder): string {
+  if (order.needs_manual_refund) return 'Pay the customer back'
   switch (order.status) {
     case 'PENDING':
       return 'Waiting for payment'
@@ -74,14 +76,12 @@ export default function OrderActions({ order }: { order: AdminOrder }) {
   }
 
   const failedRefund = order.refunds.find(({ status }) => status === 'FAILED')
-  const needsManualRefund =
-    order.payment_provider === 'manual' && order.payment_status === 'REFUND_PENDING'
-  const canMarkPaid = order.payment_status === 'UNPAID' && order.status !== 'CANCELLED'
+  const { can_mark_paid: canMarkPaid, needs_manual_refund: needsManualRefund } = order
 
   return (
     <section className="card">
       <h2 className="card-title admin-next-step" ref={headingRef} tabIndex={-1}>
-        {getHeading(order, needsManualRefund)}
+        {getHeading(order)}
       </h2>
 
       <FormError error={action.error} fallback="That did not work. Please try again." />
@@ -120,7 +120,7 @@ export default function OrderActions({ order }: { order: AdminOrder }) {
             className="button primary"
             disabled={isPending}
             onClick={() =>
-              action.mutate({ run: () => retryRefund(order.id), done: 'Refund recorded' })
+              action.mutate({ run: () => markOrderRefunded(order.id), done: 'Refund recorded' })
             }
           >
             I have paid it back
@@ -203,23 +203,12 @@ export default function OrderActions({ order }: { order: AdminOrder }) {
 }
 
 function Tracking({ order }: { order: AdminOrder }) {
-  const name = [order.carrier, order.tracking_number].filter(Boolean).join(' ')
   return (
     <p>
       {order.shipped_at && `Shipped on ${formatDate(order.shipped_at)}`}
       {order.delivered_at && `, delivered on ${formatDate(order.delivered_at)}`}
-      {name && (
-        <>
-          <br />
-          {order.tracking_url ? (
-            <a href={order.tracking_url} target="_blank" rel="noreferrer" className="text-link">
-              {name}
-            </a>
-          ) : (
-            name
-          )}
-        </>
-      )}
+      <br />
+      <TrackingLink order={order} />
     </p>
   )
 }

@@ -1,21 +1,20 @@
 """A customer's side of ordering: prices, placing, paying for and cancelling orders."""
 
-from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from .. import ordering, pricing
-from ..dependencies import CurrentUser, DbSession, Limit, Page, RecordId, get_or_404
+from ..dependencies import CurrentUser, DbSession, Limit, Page, RecordId, fetch_page, get_or_404
 from ..models import Order, OrderItem, Product, User
 from ..ratelimit import client_ip
 from ..ratelimit import limit as rate_limit
 from ..schemas import (
+    ListPage,
     OrderCreate,
-    OrderListResponse,
     OrderResponse,
     PaymentStart,
     QuoteLine,
@@ -43,7 +42,9 @@ def get_quote(body: QuoteRequest, db: DbSession) -> QuoteResponse:
     for product_id, quantity in wanted.items():
         product = products.get(product_id)
         price = product.price if product else Decimal(0)
-        subtotal += price * quantity
+        available = product.stock if product and product.is_available else 0
+        if available:  # what can't be bought at all is not part of the price
+            subtotal += price * quantity
         lines.append(
             QuoteLine(
                 product_id=product_id,
@@ -51,7 +52,7 @@ def get_quote(body: QuoteRequest, db: DbSession) -> QuoteResponse:
                 price=float(price),
                 image=next(iter(product.images or []), None) if product else None,
                 quantity=quantity,
-                available=product.stock if product and product.is_available else 0,
+                available=available,
                 line_total=float(price * quantity),
             )
         )
@@ -89,19 +90,17 @@ def create_order(body: OrderCreate, user: CurrentUser, request: Request, db: DbS
     return ordering.place_order(db, user, body)
 
 
-@router.get("", response_model=OrderListResponse)
+@router.get("", response_model=ListPage[OrderResponse])
 def list_my_orders(
     user: CurrentUser, db: DbSession, page: Page = 1, limit: Limit = 20
 ) -> dict[str, Any]:
-    mine = select(Order).where(Order.user_id == user.id)
-    orders: Sequence[Order] = db.scalars(
-        mine.options(selectinload(Order.items).selectinload(OrderItem.product))
+    mine = (
+        select(Order)
+        .where(Order.user_id == user.id)
+        .options(selectinload(Order.items).selectinload(OrderItem.product))
         .order_by(Order.created_at.desc(), Order.id.desc())
-        .offset((page - 1) * limit)
-        .limit(limit)
-    ).all()
-    total = db.scalar(select(func.count()).select_from(mine.subquery()))
-    return {"items": orders, "total": total, "page": page, "limit": limit}
+    )
+    return fetch_page(db, mine, page, limit)
 
 
 @router.get("/{order_id}", response_model=OrderResponse)
