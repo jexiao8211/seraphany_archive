@@ -18,10 +18,11 @@ alembic = "^1.16"
 psycopg2-binary = "^2.9.10"
 python-dotenv = "^1.2.2"
 email-validator = "^2.3"
-pyjwt = "^2.10"
 passlib = "~1.7.4"
 python-multipart = ">=0.0.31"
 pydantic-settings = "^2.11"
+stripe = "^17.2"
+pillow = "^13.0.0"
 
 [tool.poetry.requires-plugins]
 poetry-plugin-export = ">=1.8"

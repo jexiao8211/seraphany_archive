@@ -1,16 +1,18 @@
-"""Password hashing, login tokens and account lookup."""
+"""Password hashing, login sessions, password resets and account lookup."""
 
-from datetime import UTC, datetime, timedelta
+import hashlib
+import secrets
+from datetime import timedelta
 
-import jwt
 from passlib.context import CryptContext
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from .config import settings
-from .models import User
+from .models import LoginSession, PasswordReset, User, utcnow
 
-ALGORITHM = "HS256"
+RESET_LIFETIME = timedelta(hours=1)
+SESSION_LIFETIME = timedelta(days=settings.session_days)
 _passwords = CryptContext(schemes=["pbkdf2_sha256"])
 
 
@@ -18,31 +20,56 @@ def hash_password(password: str) -> str:
     return _passwords.hash(password)
 
 
-def create_access_token(user_id: int) -> str:
-    expires = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
-    return jwt.encode({"sub": str(user_id), "exp": expires}, settings.secret_key, ALGORITHM)
+def verify_password(user: User, password: str) -> bool:
+    return bool(_passwords.verify(password, user.password))
 
 
-def read_access_token(token: str) -> int | None:
-    """Return the user id in a token, or None if it is expired, forged or malformed."""
-    try:
-        payload = jwt.decode(token, settings.secret_key, [ALGORITHM], options={"require": ["exp"]})
-        return int(payload["sub"])
-    except (jwt.InvalidTokenError, KeyError, ValueError):
-        return None
+def _hash_token(token: str) -> str:
+    """Tokens are long and random, so a plain hash is enough to make a stolen table useless."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+# ---- Sessions ----
+
+
+def create_session(db: Session, user: User) -> str:
+    """Log a browser in and return the token for its cookie."""
+    token = secrets.token_urlsafe(32)
+    db.add(
+        LoginSession(
+            token_hash=_hash_token(token),
+            user_id=user.id,
+            expires_at=utcnow() + SESSION_LIFETIME,
+        )
+    )
+    db.commit()
+    return token
+
+
+def find_session(db: Session, token: str) -> LoginSession | None:
+    login = db.get(LoginSession, _hash_token(token))
+    return login if login and login.expires_at > utcnow() else None
+
+
+def renew_session(db: Session, login: LoginSession) -> bool:
+    """Keep someone who visits regularly logged in. Writes at most once a day."""
+    if login.expires_at > utcnow() + SESSION_LIFETIME - timedelta(days=1):
+        return False
+    login.expires_at = utcnow() + SESSION_LIFETIME
+    db.commit()
+    return True
+
+
+def end_session(db: Session, token: str) -> None:
+    db.execute(delete(LoginSession).where(LoginSession.token_hash == _hash_token(token)))
+    db.commit()
+
+
+# ---- Accounts ----
 
 
 def find_user_by_email(db: Session, email: str) -> User | None:
-    """Case-insensitive lookup.
-
-    Accounts created before emails were lower-cased may differ only by case, so an exact match wins.
-    """
-    return db.scalars(
-        select(User)
-        .where(func.lower(User.email) == email.lower())
-        .order_by((User.email == email).desc(), User.id)
-        .limit(1)
-    ).first()
+    return db.scalar(select(User).where(func.lower(User.email) == email.lower()))
 
 
 def create_user(
@@ -71,4 +98,38 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
     if user is None:
         _passwords.dummy_verify()  # take as long as a real check, so timing does not reveal accounts
         return None
-    return user if _passwords.verify(password, user.password) else None
+    return user if verify_password(user, password) else None
+
+
+def set_password(db: Session, user: User, password: str) -> None:
+    """Change a password and log out every browser, in case someone else was in one of them."""
+    user.password = hash_password(password)
+    db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    db.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
+    db.commit()
+
+
+# ---- Password resets ----
+
+
+def create_password_reset(db: Session, user: User) -> str:
+    """Return the token for the emailed link. The caller commits, together with the email."""
+    token = secrets.token_urlsafe(32)
+    db.add(
+        PasswordReset(
+            token_hash=_hash_token(token), user_id=user.id, expires_at=utcnow() + RESET_LIFETIME
+        )
+    )
+    return token
+
+
+def use_password_reset(db: Session, token: str) -> User | None:
+    """The account a reset link belongs to. The link works once: this removes it."""
+    reset = db.scalar(
+        delete(PasswordReset)
+        .where(PasswordReset.token_hash == _hash_token(token))
+        .returning(PasswordReset)
+    )
+    if reset is None or reset.expires_at <= utcnow():
+        return None
+    return db.get(User, reset.user_id)

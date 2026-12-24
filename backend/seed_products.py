@@ -1,6 +1,6 @@
-"""
-Seed script to add sample products to the database
-Run this with: poetry run python seed_products.py (from backend directory)
+"""Add sample products to the database.
+
+Run from the backend directory: poetry run python seed_products.py
 """
 
 from app.database import SessionLocal
@@ -13,6 +13,7 @@ def seed_products() -> None:
             "name": "Vintage Floral Dress",
             "description": "Beautiful 1960s floral print dress in excellent condition",
             "price": 89.99,
+            "stock": 3,
             "category": "dresses",
             "images": ["https://placehold.co/400x400/e8d5c4/8b4513?text=Floral+Dress"],
         },

@@ -2,14 +2,16 @@
 
 from typing import Annotated, TypeVar
 
-from fastapi import Depends, HTTPException, Path, Query, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, HTTPException, Path, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
-from .auth import read_access_token
+from .auth import SESSION_LIFETIME, find_session, renew_session
+from .config import settings
 from .database import get_db
 from .models import Base, User
 from .schemas import MAX_INT
+
+SESSION_COOKIE = "session"
 
 DbSession = Annotated[Session, Depends(get_db)]
 Page = Annotated[int, Query(ge=1, le=1_000_000)]
@@ -25,21 +27,25 @@ def get_or_404(db: Session, model: type[Record], record_id: int) -> Record:
     return record
 
 
-def get_current_user(
-    db: DbSession,
-    credentials: Annotated[
-        HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))
-    ],
-) -> User:
-    user_id = read_access_token(credentials.credentials) if credentials else None
-    user = db.get(User, user_id) if user_id is not None else None
-    if user is None:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(SESSION_LIFETIME.total_seconds()),
+        httponly=True,  # scripts can't read it
+        samesite="lax",  # other sites can't use it
+        secure=settings.secure_cookies,
+    )
+
+
+def get_current_user(request: Request, response: Response, db: DbSession) -> User:
+    token = request.cookies.get(SESSION_COOKIE)
+    login = find_session(db, token) if token else None
+    if token is None or login is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in")
+    if renew_session(db, login):
+        set_session_cookie(response, token)
+    return login.user
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

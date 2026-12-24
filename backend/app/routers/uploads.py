@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
 from ..config import settings
 from ..dependencies import get_admin_user
-from ..schemas import ImageUploadResponse
+from ..schemas import MAX_IMAGES, ImageUploadResponse
 from ..storage import InvalidImage, save_product_image
 
 router = APIRouter(prefix="/upload", tags=["Uploads"])
@@ -17,6 +17,8 @@ router = APIRouter(prefix="/upload", tags=["Uploads"])
 )
 def upload_product_images(files: list[UploadFile]) -> ImageUploadResponse:
     """Save the valid images and report the rest. Fails only if none could be saved."""
+    if len(files) > MAX_IMAGES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"At most {MAX_IMAGES} photos at a time")
     uploaded_paths: list[str] = []
     errors: list[str] = []
     for file in files:
@@ -29,8 +31,4 @@ def upload_product_images(files: list[UploadFile]) -> ImageUploadResponse:
 
     if not uploaded_paths:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"All uploads failed: {'; '.join(errors)}")
-    return ImageUploadResponse(
-        uploaded_paths=uploaded_paths,
-        errors=errors,
-        message=f"Successfully uploaded {len(uploaded_paths)} file(s)",
-    )
+    return ImageUploadResponse(uploaded_paths=uploaded_paths, errors=errors)
