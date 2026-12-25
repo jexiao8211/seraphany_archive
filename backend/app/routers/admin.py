@@ -197,6 +197,11 @@ def update_admin_status(
 ) -> User:
     if user_id == admin.id and not body.is_admin:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot remove your own admin status")
+    # One change at a time, or two admins could remove each other and leave none.
+    db.scalars(select(User).where(User.is_admin).order_by(User.id).with_for_update()).all()
+    db.refresh(admin)
+    if not admin.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required")
     user = get_or_404(db, User, user_id)
     user.is_admin = body.is_admin
     db.commit()

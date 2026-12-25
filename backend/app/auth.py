@@ -94,7 +94,10 @@ def create_user(
 
 
 def authenticate(db: Session, email: str, password: str) -> User | None:
-    user = find_user_by_email(db, email)
+    # Held until the session is saved, so that a password change waits and then ends it.
+    user = db.scalar(
+        select(User).where(func.lower(User.email) == email.lower()).with_for_update(read=True)
+    )
     if user is None:
         _passwords.dummy_verify()  # take as long as a real check, so timing does not reveal accounts
         return None
@@ -104,6 +107,7 @@ def authenticate(db: Session, email: str, password: str) -> User | None:
 def set_password(db: Session, user: User, password: str) -> None:
     """Change a password and log out every browser, in case someone else was in one of them."""
     user.password = hash_password(password)
+    db.flush()  # waits for logins under way, so that their sessions are deleted too
     db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
     db.execute(delete(PasswordReset).where(PasswordReset.user_id == user.id))
     db.commit()

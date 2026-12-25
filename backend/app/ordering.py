@@ -17,6 +17,7 @@ from decimal import Decimal
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import emails, pricing
@@ -164,7 +165,11 @@ def place_order(db: Session, user: User, body: OrderCreate) -> Order:
         payment_provider=payment_mode(),
     )
     db.add(order)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # another customer sent the same key a moment ago
+        db.rollback()
+        raise _conflict("Please reload the page and try again") from None
     return order
 
 
@@ -298,11 +303,15 @@ def _cancel(db: Session, order: Order, refund_amount: Decimal | None = None) -> 
 
 def cancel_order(db: Session, order: Order) -> None:
     """Cancel on request, before the order is sent."""
-    if order.status == OrderStatus.PENDING and order.payment_session_id:
+    closed = order.payment_session_id
+    if order.status == OrderStatus.PENDING and closed:
         # Close the payment page first, so that nobody pays for a cancelled order. If they just
         # did, this confirms the order and the lines below cancel it with a refund.
-        settle(db, get_provider(order.payment_provider).close_session(order.payment_session_id))
+        settle(db, get_provider(order.payment_provider).close_session(closed))
     order = lock_order(db, order.id)
+    if order.status == OrderStatus.PENDING and order.payment_session_id != closed:
+        db.rollback()  # the page was made while this waited for the lock: close it too
+        return cancel_order(db, order)
     if order.can_cancel:
         _cancel(db, order)
     elif order.status != OrderStatus.CANCELLED:
@@ -427,6 +436,10 @@ def record_refund(db: Session, result: RefundResult, *, is_ours: bool = False) -
         if is_partial or is_old_news:
             db.commit()
             return
+    is_finished = refund.status in (RefundStatus.SUCCEEDED, RefundStatus.FAILED)
+    if result.state == "processing" and is_finished and refund.provider_refund_id == result.id:
+        db.commit()  # old news: a later message was faster
+        return
     refund.provider_refund_id = result.id
     if result.state == "failed":
         if refund.status != RefundStatus.FAILED:
@@ -448,6 +461,9 @@ def _record_outside_refund(db: Session, result: RefundResult) -> None:
     if order_id is None or result.payment_ref is None:
         return
     order = lock_order(db, order_id)
+    if db.scalar(select(Refund.id).where(Refund.payment_ref == result.payment_ref)):
+        record_refund(db, result)  # recorded while this waited for the lock
+        return
     if result.state == "failed" or result.amount < to_cents(order.total_amount):
         log.info("Order %s: partial or failed refund made outside the shop", order_id)
     else:
@@ -496,13 +512,16 @@ def mark_refunded(db: Session, order: Order) -> None:
 
 def mark_paid(db: Session, order: Order) -> None:
     """For money that arrived some other way, such as cash or a bank transfer."""
-    if order.status == OrderStatus.PENDING and order.payment_session_id:
-        provider = get_provider(order.payment_provider)
-        session = provider.close_session(order.payment_session_id)
+    closed = order.payment_session_id
+    if order.status == OrderStatus.PENDING and closed:
+        session = get_provider(order.payment_provider).close_session(closed)
         if session.is_paid:
             settle(db, session)
             return
     order = lock_order(db, order.id)
+    if order.payment_session_id != closed:
+        db.rollback()  # the page was made while this waited for the lock: close it too
+        return mark_paid(db, order)
     if not order.can_mark_paid:
         db.rollback()
         raise _conflict("Only an unpaid order can be marked as paid")
