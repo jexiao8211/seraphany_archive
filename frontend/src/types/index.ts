@@ -169,7 +169,9 @@ export interface Order {
   items: OrderItem[]
   can_pay: boolean
   can_cancel: boolean
-  /** When an unpaid order is cancelled by itself. */
+  /** Until when an unpaid order can be paid. */
+  pay_until: string | null
+  /** When an unpaid order is cancelled by itself, a few minutes later. */
   expires_at: string | null
   paid_at: string | null
   carrier: string | null
@@ -218,6 +220,8 @@ export interface AdminSummary {
   orders_to_ship: number
   refunds_to_fix: number
   new_messages: number
+  /** Emails that the shop gave up on. */
+  failed_emails: number
 }
 
 // How the shop is set up

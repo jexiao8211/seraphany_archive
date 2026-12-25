@@ -37,8 +37,8 @@ function describe(order: Order): string {
     case 'CONFIRMED':
       if (order.payment_status === 'PAID') return 'We are getting your order ready.'
   }
-  if (order.can_pay && order.expires_at) {
-    return `Your items are held until ${formatTime(order.expires_at)}.`
+  if (order.can_pay && order.pay_until) {
+    return `Your items are held until ${formatTime(order.pay_until)}.`
   }
   return order.expires_at && order.status === 'PENDING'
     ? 'The time to pay has run out, so this order will be cancelled.'

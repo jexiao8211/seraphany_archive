@@ -47,6 +47,19 @@ describe('cart', () => {
     save.mockRestore()
   })
 
+  it('starts empty when the browser refuses to read it', () => {
+    const read = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError')
+    })
+    try {
+      const cart = renderCart()
+      act(() => cart.current.addItem(dress))
+      expect(cart.current.itemCount).toBe(1)
+    } finally {
+      read.mockRestore()
+    }
+  })
+
   it.each(['not json', '{"a":1}', '[null, {"id":1}]'])('starts empty from bad data: %s', (bad) => {
     localStorage.setItem(KEY, bad)
     expect(renderCart().current.items).toEqual([])

@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import ProductForm from '../components/ProductForm'
 import ProductFormPage from '../pages/admin/ProductFormPage'
 import * as api from '../services/api'
-import { makeProduct, renderApp } from './helpers'
+import { makeProduct, refusal, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
@@ -90,4 +90,15 @@ it('saves once when Save is double-clicked', async () => {
   save.click()
   await waitFor(() => expect(save).toBeDisabled())
   expect(api.updateProduct).toHaveBeenCalledTimes(1)
+})
+
+it('says so when a photo is gone, and keeps what was typed', async () => {
+  const problem = 'A photo is no longer there. Remove it and upload it again.'
+  vi.mocked(api.getProduct).mockResolvedValue(makeProduct())
+  vi.mocked(api.updateProduct).mockRejectedValue(refusal(problem))
+  renderEditPage()
+  await userEvent.type(await screen.findByLabelText('Name'), ' II')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(problem)
+  expect(screen.getByLabelText('Name')).toHaveValue('Silk Dress II')
 })

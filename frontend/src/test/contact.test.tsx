@@ -1,12 +1,13 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Link } from 'react-router-dom'
 import Footer from '../components/Footer'
 import ContactPage from '../pages/ContactPage'
 import RentalsPage from '../pages/RentalsPage'
 import UnsubscribePage from '../pages/UnsubscribePage'
 import * as api from '../services/api'
-import { customer, renderApp } from './helpers'
+import { customer, refusal, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
@@ -93,5 +94,29 @@ describe('newsletter', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
     expect(await screen.findByText(/^Done/)).toBeInTheDocument()
     expect(api.unsubscribe).toHaveBeenCalledWith('secret')
+  })
+
+  it('asks again for a second link that is opened in the same tab', async () => {
+    const invalid = 'This link is not complete or not valid'
+    vi.mocked(api.unsubscribe).mockRejectedValueOnce(refusal(invalid, 404))
+    renderApp(
+      <>
+        <Link to="/unsubscribe#second">Second link</Link>
+        <Link to="/unsubscribe#third">Third link</Link>
+        <UnsubscribePage />
+      </>,
+      { path: '/unsubscribe#first' }
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(invalid)
+
+    await userEvent.click(screen.getByText('Second link'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Unsubscribe' }))
+    expect(await screen.findByText(/^Done/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText('Third link'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Unsubscribe' }))
+    expect(api.unsubscribe).toHaveBeenLastCalledWith('third')
   })
 })

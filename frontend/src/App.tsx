@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import AdminLayout from './components/AdminLayout'
+import ErrorBoundary from './components/ErrorBoundary'
 import Footer from './components/Footer'
 import Header from './components/Header'
 import Loading from './components/Loading'
@@ -67,51 +68,53 @@ export default function App() {
               <div className="app-layout">
                 <Header />
                 <main className="main-content">
-                  <Suspense fallback={<Loading />}>
-                    <Routes>
-                      <Route path="/" element={<ProductsPage />} />
-                      <Route path="/products" element={<ProductsPage />} />
-                      <Route path="/products/:id" element={<ProductDetailPage />} />
-                      <Route path="/cart" element={<CartPage />} />
-                      <Route path="/login" element={<LoginPage />} />
-                      <Route path="/register" element={<RegisterPage />} />
-                      <Route path="/account" element={<AccountPage />} />
-                      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                      <Route path="/reset-password" element={<ResetPasswordPage />} />
-                      <Route path="/rentals" element={<RentalsPage />} />
-                      <Route path="/appointments" element={<AppointmentsPage />} />
-                      <Route path="/about" element={<AboutPage />} />
-                      <Route path="/contact" element={<ContactPage />} />
-                      <Route path="/unsubscribe" element={<UnsubscribePage />} />
+                  <ErrorBoundary>
+                    <Suspense fallback={<Loading />}>
+                      <Routes>
+                        <Route path="/" element={<ProductsPage />} />
+                        <Route path="/products" element={<ProductsPage />} />
+                        <Route path="/products/:id" element={<ProductDetailPage />} />
+                        <Route path="/cart" element={<CartPage />} />
+                        <Route path="/login" element={<LoginPage />} />
+                        <Route path="/register" element={<RegisterPage />} />
+                        <Route path="/account" element={<AccountPage />} />
+                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                        <Route path="/reset-password" element={<ResetPasswordPage />} />
+                        <Route path="/rentals" element={<RentalsPage />} />
+                        <Route path="/appointments" element={<AppointmentsPage />} />
+                        <Route path="/about" element={<AboutPage />} />
+                        <Route path="/contact" element={<ContactPage />} />
+                        <Route path="/unsubscribe" element={<UnsubscribePage />} />
 
-                      <Route element={<ProtectedRoute />}>
-                        <Route path="/checkout" element={<CheckoutPage />} />
-                        <Route path="/demo-payment/:sessionId" element={<DemoPaymentPage />} />
-                        <Route path="/orders" element={<OrdersPage />} />
-                        <Route path="/orders/:id" element={<OrderDetailsPage />} />
-                      </Route>
-
-                      <Route element={<ProtectedRoute adminOnly />}>
-                        <Route path="/admin" element={<AdminLayout />}>
-                          <Route index element={<Navigate to="orders" replace />} />
-                          <Route path="orders" element={<AdminOrdersPage />} />
-                          <Route path="orders/:id" element={<AdminOrderPage />} />
-                          <Route
-                            path="orders/:id/packing-slip"
-                            element={<AdminPackingSlipPage />}
-                          />
-                          <Route path="products" element={<AdminProductsPage />} />
-                          <Route path="products/new" element={<AdminProductFormPage />} />
-                          <Route path="products/:id/edit" element={<AdminProductFormPage />} />
-                          <Route path="messages" element={<AdminMessagesPage />} />
-                          <Route path="users" element={<AdminUsersPage />} />
-                          <Route path="settings" element={<AdminSettingsPage />} />
+                        <Route element={<ProtectedRoute />}>
+                          <Route path="/checkout" element={<CheckoutPage />} />
+                          <Route path="/demo-payment/:sessionId" element={<DemoPaymentPage />} />
+                          <Route path="/orders" element={<OrdersPage />} />
+                          <Route path="/orders/:id" element={<OrderDetailsPage />} />
                         </Route>
-                      </Route>
 
-                      <Route path="*" element={<NotFoundPage />} />
-                    </Routes>
-                  </Suspense>
+                        <Route element={<ProtectedRoute adminOnly />}>
+                          <Route path="/admin" element={<AdminLayout />}>
+                            <Route index element={<Navigate to="orders" replace />} />
+                            <Route path="orders" element={<AdminOrdersPage />} />
+                            <Route path="orders/:id" element={<AdminOrderPage />} />
+                            <Route
+                              path="orders/:id/packing-slip"
+                              element={<AdminPackingSlipPage />}
+                            />
+                            <Route path="products" element={<AdminProductsPage />} />
+                            <Route path="products/new" element={<AdminProductFormPage />} />
+                            <Route path="products/:id/edit" element={<AdminProductFormPage />} />
+                            <Route path="messages" element={<AdminMessagesPage />} />
+                            <Route path="users" element={<AdminUsersPage />} />
+                            <Route path="settings" element={<AdminSettingsPage />} />
+                          </Route>
+                        </Route>
+
+                        <Route path="*" element={<NotFoundPage />} />
+                      </Routes>
+                    </Suspense>
+                  </ErrorBoundary>
                 </main>
                 <Footer />
               </div>

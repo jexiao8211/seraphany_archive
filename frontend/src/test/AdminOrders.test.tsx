@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
+import AdminLayout from '../components/AdminLayout'
 import OrderPage from '../pages/admin/OrderPage'
 import OrdersPage from '../pages/admin/OrdersPage'
 import PackingSlipPage from '../pages/admin/PackingSlipPage'
@@ -23,6 +24,8 @@ const makeAdminOrder = (overrides: Partial<AdminOrder> = {}): AdminOrder => ({
   ...overrides,
 })
 
+const summary = { orders_to_ship: 1, refunds_to_fix: 0, new_messages: 0, failed_emails: 0 }
+
 function renderOrder(order: AdminOrder, page = <OrderPage />) {
   vi.mocked(api.getAdminOrder).mockResolvedValue(order)
   renderApp(
@@ -40,11 +43,7 @@ beforeEach(() => {
     countries: ['US'],
     carriers: ['UPS'],
   })
-  vi.mocked(api.getAdminSummary).mockResolvedValue({
-    orders_to_ship: 1,
-    refunds_to_fix: 0,
-    new_messages: 0,
-  })
+  vi.mocked(api.getAdminSummary).mockResolvedValue(summary)
 })
 
 it('lists the orders to ship first, and other ones by the address', async () => {
@@ -125,4 +124,27 @@ it('prints a packing slip without prices', async () => {
   expect(await screen.findByText('Silk Dress')).toBeInTheDocument()
   expect(screen.getByText('New York, NY 10001')).toBeInTheDocument()
   expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
+})
+
+it('writes to the customer only, whatever their address looks like', async () => {
+  renderOrder(makeAdminOrder({ customer_email: 'jane?bcc=x%y@example.com' }))
+  expect(await screen.findByRole('link', { name: 'jane?bcc=x%y@example.com' })).toHaveAttribute(
+    'href',
+    'mailto:jane%3Fbcc%3Dx%25y@example.com?subject=Your%20order%20%237'
+  )
+})
+
+it('says that emails could not be sent, and sends them again', async () => {
+  vi.mocked(api.getAdminSummary).mockResolvedValue({ ...summary, failed_emails: 3 })
+  vi.mocked(api.retryEmails).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce()
+  renderApp(<AdminLayout />)
+  expect(await screen.findByText(/^3 emails could not be sent/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByText('Could not send the emails again.')).toBeInTheDocument()
+
+  vi.mocked(api.getAdminSummary).mockResolvedValue(summary)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled())
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(screen.queryByText(/could not be sent/)).not.toBeInTheDocument())
+  expect(api.retryEmails).toHaveBeenCalledTimes(2)
 })

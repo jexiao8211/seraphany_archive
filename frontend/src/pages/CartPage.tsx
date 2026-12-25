@@ -20,6 +20,13 @@ interface CartRowProps {
 function CartRow({ line, onQuantity, onRemove }: CartRowProps) {
   const { id, name, image, price, oldPrice, quantity, available, problem } = line
   const isSoldOut = available === 0
+  const quantityRef = useRef<HTMLDivElement>(null)
+
+  const handleChangeTo = (left: number) => {
+    quantityRef.current?.focus() // the button that had the focus is about to go
+    onQuantity(left)
+  }
+
   return (
     <li className="cart-item">
       <img src={getThumbnailUrl(image)} alt={name} className="cart-item-image" />
@@ -34,7 +41,7 @@ function CartRow({ line, onQuantity, onRemove }: CartRowProps) {
         <div role="status">
           {problem && <p className="cart-item-problem">{problem}</p>}
           {problem && !!available && (
-            <button onClick={() => onQuantity(available)} className="text-link">
+            <button onClick={() => handleChangeTo(available)} className="text-link">
               Change to {available}
             </button>
           )}
@@ -42,7 +49,13 @@ function CartRow({ line, onQuantity, onRemove }: CartRowProps) {
         </div>
       </div>
       {!isSoldOut && (
-        <div className="cart-item-quantity" role="group" aria-label={`Quantity of ${name}`}>
+        <div
+          className="cart-item-quantity"
+          role="group"
+          aria-label={`Quantity of ${name}`}
+          ref={quantityRef}
+          tabIndex={-1}
+        >
           <button
             onClick={() => onQuantity(quantity - 1)}
             disabled={quantity <= 1}

@@ -1,8 +1,10 @@
 import { AxiosError } from 'axios'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { Route, Routes } from 'react-router-dom'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Link, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuth } from '../contexts/AuthContext'
+import { useCart } from '../contexts/CartContext'
 import CheckoutPage from '../pages/CheckoutPage'
 import * as api from '../services/api'
 import type { Quote, QuoteRequest } from '../types'
@@ -45,11 +47,25 @@ const goTo = vi.fn()
 const payButton = (amount: string) => screen.findByRole('button', { name: `Pay ${amount}` })
 const sentOrders = () => vi.mocked(api.createOrder).mock.calls.map(([order]) => order)
 
+/** Anywhere else in the shop, with what can happen there. */
+function Elsewhere() {
+  const { login } = useAuth()
+  const { addItem } = useCart()
+  return (
+    <>
+      <p>Order page</p>
+      <button onClick={() => login('', '')}>Log in as someone else</button>
+      <button onClick={() => addItem({ id: 1, name: 'Silk Dress', price: 120 })}>Add</button>
+      <Link to="/checkout">Check out</Link>
+    </>
+  )
+}
+
 const renderCheckout = () =>
   renderApp(
     <Routes>
       <Route path="/checkout" element={<CheckoutPage />} />
-      <Route path="/orders/:id" element={<p>Order page</p>} />
+      <Route path="*" element={<Elsewhere />} />
     </Routes>,
     { path: '/checkout' }
   )
@@ -163,4 +179,39 @@ it('keeps the cart when the shop is not taking payments', async () => {
   renderCheckout()
   expect(await screen.findByText('We are not taking orders right now')).toBeInTheDocument()
   expect(JSON.parse(localStorage.getItem('seraphany_cart')!)).toHaveLength(1)
+})
+
+describe('an address that was typed but not used yet', () => {
+  const street = () => screen.findByLabelText('Street and number')
+  const typeStreet = async () => {
+    await userEvent.clear(await street())
+    await userEvent.type(await street(), '5 New Road')
+  }
+
+  it('is still there after a visit to the cart', async () => {
+    renderCheckout()
+    await typeStreet()
+    await userEvent.click(screen.getByRole('link', { name: 'Back to cart' }))
+    await userEvent.click(await screen.findByRole('link', { name: 'Check out' }))
+    expect(await street()).toHaveValue('5 New Road')
+  })
+
+  it('is not shown to the next person', async () => {
+    vi.mocked(api.login).mockResolvedValue({ ...customer, id: 2 })
+    renderCheckout()
+    await typeStreet()
+    await userEvent.click(screen.getByRole('link', { name: 'Back to cart' }))
+    await userEvent.click(await screen.findByText('Log in as someone else'))
+    await userEvent.click(screen.getByRole('link', { name: 'Check out' }))
+    expect(await street()).toHaveValue('1 Main Street')
+  })
+
+  it('is forgotten once it was ordered to', async () => {
+    renderCheckout()
+    await typeStreet()
+    await userEvent.click(await payButton('$120.00'))
+    await userEvent.click(await screen.findByText('Add'))
+    await userEvent.click(screen.getByRole('link', { name: 'Check out' }))
+    expect(await street()).toHaveValue('1 Main Street')
+  })
 })

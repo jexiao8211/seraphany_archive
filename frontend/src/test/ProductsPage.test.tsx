@@ -75,6 +75,14 @@ describe('ProductsPage', () => {
     expect(screen.getByLabelText('Price from')).toHaveValue(null)
   })
 
+  it('understands prices such as .5 and 1e3', async () => {
+    renderShop()
+    await userEvent.click(await screen.findByRole('button', { name: 'Filters' }))
+    await userEvent.type(screen.getByLabelText('Price from'), '.5')
+    await userEvent.type(screen.getByLabelText('Price to'), '1e3{Enter}')
+    expect(address()).toBe('?min_price=0.5&max_price=1000')
+  })
+
   it('ignores what makes no sense in the address', async () => {
     renderShop('/products?page=0&sort=toString&min_price=cheap&max_price=1.005&in_stock=maybe')
     await screen.findByText('Silk Dress')

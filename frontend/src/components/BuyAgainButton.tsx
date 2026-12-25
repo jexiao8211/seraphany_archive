@@ -8,7 +8,7 @@ import { FormError } from './FormMessage'
 /** Puts what is still for sale from an old order back in the cart. */
 export default function BuyAgainButton({ order }: { order: Order }) {
   const navigate = useNavigate()
-  const { addItem, updateQuantity } = useCart()
+  const { items, addItem, updateQuantity } = useCart()
 
   const buyAgain = useSingleMutation({
     mutationFn: () =>
@@ -19,7 +19,9 @@ export default function BuyAgainButton({ order }: { order: Order }) {
       const forSale = lines.filter(({ available }) => available > 0)
       for (const { product_id: id, name, price, image, quantity, available } of forSale) {
         addItem({ id, name: name ?? '', price, image: image ?? undefined })
-        updateQuantity(id, Math.min(quantity, available))
+        // What is in the cart already was chosen later than the old order.
+        const inCart = items.find((item) => item.id === id)?.quantity ?? 0
+        updateQuantity(id, Math.max(inCart, Math.min(quantity, available)))
       }
       if (forSale.length === lines.length) navigate('/cart')
     },

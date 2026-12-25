@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OrderDetailsPage from '../pages/OrderDetailsPage'
 import * as api from '../services/api'
 import type { Order, Quote } from '../types'
-import { customer, makeOrder, renderApp } from './helpers'
+import { formatTime } from '../utils/format'
+import { customer, fillCart, makeOrder, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
@@ -53,7 +54,7 @@ describe('what the customer is told', () => {
     ],
     [
       'an order from the first version',
-      { can_pay: false, expires_at: null, shipping_method: null },
+      { can_pay: false, pay_until: null, expires_at: null, shipping_method: null },
       /^Unpaid$/,
       /in touch about payment/,
     ],
@@ -79,6 +80,14 @@ describe('what the customer is told', () => {
     )
     const canPay = order.can_pay ?? true
     expect(screen.queryAllByRole('button', { name: /Pay now/ })).toHaveLength(canPay ? 1 : 0)
+  })
+
+  it('names the time to pay by, which is before the order is cancelled', async () => {
+    const order = makeOrder()
+    renderOrder(order)
+    expect(
+      await screen.findByText(`Your items are held until ${formatTime(order.pay_until!)}.`)
+    ).toBeInTheDocument()
   })
 
   it('links to the carrier’s page in a new tab', async () => {
@@ -188,4 +197,20 @@ it('buys again what is still for sale and names the rest', async () => {
   expect(JSON.parse(localStorage.getItem('seraphany_cart')!)).toEqual([
     { id: 1, name: 'Silk Dress', price: 130, quantity: 1 },
   ])
+})
+
+it.each([
+  ['fewer', 1, 3],
+  ['more', 4, 4],
+])('buying again with %s in the cart keeps the larger number', async (_, inCart, result) => {
+  const [dress] = cancelled.items
+  const line = { product_id: 1, name: 'Silk Dress', price: 120, image: null }
+  vi.mocked(api.getQuote).mockResolvedValue({
+    lines: [{ ...line, quantity: 5, available: 3 }],
+  } as Quote)
+  fillCart({ id: 1, name: 'Silk Dress', price: 120, quantity: inCart })
+  renderOrder({ ...cancelled, items: [{ ...dress, quantity: 5 }] })
+  await userEvent.click(await screen.findByRole('button', { name: 'Buy again' }))
+  expect(await screen.findByText('at /cart')).toBeInTheDocument()
+  expect(JSON.parse(localStorage.getItem('seraphany_cart')!)[0].quantity).toBe(result)
 })

@@ -33,7 +33,6 @@ export default function PasswordField({
           autoComplete={isNew ? 'new-password' : 'current-password'}
           aria-describedby={isNew ? `${name}-hint` : undefined}
           minLength={isNew ? MIN_PASSWORD_LENGTH : undefined}
-          maxLength={isNew ? 100 : undefined}
           required
           {...inputProps}
         />

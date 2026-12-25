@@ -48,6 +48,7 @@ label.delivery-option {
 
 .delivery-name {
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .delivery-days {

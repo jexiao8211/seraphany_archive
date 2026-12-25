@@ -132,6 +132,9 @@ export const unsubscribe = (token: string) => post<void>('/newsletter/unsubscrib
 
 export const getAdminSummary = () => get<AdminSummary>('/admin/summary')
 
+/** Sends the emails again that the shop gave up on. */
+export const retryEmails = () => post<void>('/admin/emails/retry')
+
 export const getAdminProducts = (filters: AdminProductFilters = {}) =>
   get<Page<Product>>('/admin/products', filters)
 

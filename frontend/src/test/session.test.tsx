@@ -3,7 +3,7 @@ import { AxiosError } from 'axios'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Link, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from '../components/Header'
 import ProtectedRoute from '../components/ProtectedRoute'
 import { useAuth } from '../contexts/AuthContext'
@@ -86,6 +86,8 @@ describe('sessions', () => {
     })
   })
 
+  afterEach(() => vi.unstubAllGlobals())
+
   it('knows a returning visitor, and keeps nothing about the login in the page’s storage', async () => {
     isLoggedIn = true
     renderApp(app)
@@ -138,6 +140,20 @@ describe('sessions', () => {
     await findAccountLink()
   })
 
+  it('opens in a browser that lets no tab talk to another', async () => {
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        constructor() {
+          throw new DOMException('blocked', 'SecurityError')
+        }
+      }
+    )
+    renderApp(app, { path: '/login' })
+    await logIn()
+    await findAccountLink()
+  })
+
   it('sends a guest to log in, then back to the page they wanted', async () => {
     renderApp(app, { path: '/orders' })
     await logIn()
@@ -154,5 +170,39 @@ describe('sessions', () => {
     await logIn()
     expect(await screen.findByText('No orders yet')).toBeInTheDocument()
     expect(screen.queryByText('Order #7')).not.toBeInTheDocument()
+  })
+
+  describe('with a second tab open', () => {
+    let otherTab: BroadcastChannel
+    const heard = vi.fn()
+    const reload = vi.fn()
+
+    beforeEach(() => {
+      otherTab = new BroadcastChannel('seraphany_login')
+      otherTab.onmessage = ({ data }) => heard(data)
+      vi.stubGlobal('location', { ...window.location, reload })
+    })
+    afterEach(() => otherTab.close())
+
+    it('starts again when someone else logs in there', async () => {
+      isLoggedIn = true
+      renderApp(app)
+      await findAccountLink()
+      otherTab.postMessage(customer.id)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(reload).not.toHaveBeenCalled()
+
+      otherTab.postMessage(customer.id + 1)
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    })
+
+    it('tells it about logging in and out', async () => {
+      renderApp(app, { path: '/login' })
+      await logIn()
+      await waitFor(() => expect(heard.mock.calls).toEqual([[customer.id]]))
+      await userEvent.click(screen.getByText('Log out'))
+      await waitFor(() => expect(heard.mock.calls).toEqual([[customer.id], [null]]))
+      expect(reload).not.toHaveBeenCalled()
+    })
   })
 })

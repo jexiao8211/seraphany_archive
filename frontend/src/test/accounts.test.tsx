@@ -90,6 +90,20 @@ describe('accounts', () => {
     })
   })
 
+  it('never shortens a password that is too long without saying so', async () => {
+    const problem = 'password: String should have at most 100 characters'
+    vi.mocked(api.register).mockRejectedValue(refusal(problem, 422))
+    renderAt('/register')
+    await userEvent.type(screen.getByLabelText('First name'), 'Jane')
+    await userEvent.type(screen.getByLabelText('Last name'), 'Doe')
+    await userEvent.type(screen.getByLabelText('Email'), 'jane@example.com')
+    await userEvent.click(screen.getByLabelText('Password'))
+    await userEvent.paste('x'.repeat(120))
+    expect(screen.getByLabelText('Password')).toHaveValue('x'.repeat(120))
+    await click('Create account')
+    expect(await screen.findByRole('alert')).toHaveTextContent(problem)
+  })
+
   it('can show a password that is being typed', async () => {
     renderAt('/register')
     const password = screen.getByLabelText('Password')

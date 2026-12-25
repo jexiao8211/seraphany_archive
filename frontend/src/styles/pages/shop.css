@@ -144,6 +144,7 @@
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  overflow-wrap: anywhere;
 }
 
 .product-card-price {

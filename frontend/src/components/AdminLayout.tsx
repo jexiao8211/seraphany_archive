@@ -1,17 +1,27 @@
 import { useQuery } from '@tanstack/react-query'
 import { NavLink, Outlet } from 'react-router-dom'
-import { getAdminSummary } from '../services/api'
+import { useToast } from '../contexts/ToastContext'
+import { getAdminSummary, retryEmails } from '../services/api'
 import { queryKeys } from '../services/queryKeys'
+import { getErrorMessage } from '../utils/errors'
+import { useAdminMutation } from './admin/useAdminMutation'
 
 const REFRESH_MS = 60_000
 
 /** The admin pages' tabs. A number on a tab is how many things there need attention. */
 export default function AdminLayout() {
+  const { showSuccess, showError } = useToast()
   const { data: summary } = useQuery({
     queryKey: queryKeys.admin.summary,
     queryFn: getAdminSummary,
     refetchInterval: REFRESH_MS,
   })
+  const retry = useAdminMutation<void, void>({
+    mutationFn: retryEmails,
+    onSuccess: () => showSuccess('The emails are being sent again'),
+    onError: (error) => showError(getErrorMessage(error, 'Could not send the emails again.')),
+  })
+  const failedEmails = summary?.failed_emails ?? 0
   const tabs = [
     {
       to: '/admin/orders',
@@ -33,6 +43,17 @@ export default function AdminLayout() {
           </NavLink>
         ))}
       </nav>
+      {failedEmails > 0 && (
+        <div className="admin-notice">
+          <p className="admin-problem" role="status">
+            {failedEmails === 1 ? '1 email' : `${failedEmails} emails`} could not be sent. Check the
+            mail settings, then{' '}
+            <button onClick={() => retry.mutate()} disabled={retry.isPending} className="text-link">
+              Try again
+            </button>
+          </p>
+        </div>
+      )}
       <Outlet />
     </>
   )

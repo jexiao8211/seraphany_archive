@@ -24,6 +24,7 @@
 
 .toast-message {
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
 .toast-message::before {

@@ -26,10 +26,11 @@ import { formatPrice, getCountryName } from '../utils/format'
 
 interface CheckoutFormProps {
   initialAddress: ShippingAddress
+  onAddressChange: (address: ShippingAddress) => void
   countries: string[]
 }
 
-function CheckoutForm({ initialAddress, countries }: CheckoutFormProps) {
+function CheckoutForm({ initialAddress, onAddressChange, countries }: CheckoutFormProps) {
   const navigate = useNavigate()
   const refreshOrders = useRefreshOrders()
   const { items, clearCart } = useCart()
@@ -173,7 +174,9 @@ function CheckoutForm({ initialAddress, countries }: CheckoutFormProps) {
             errors={errors}
             countries={countries}
             onChange={(changes) => {
-              setAddress({ ...address, ...changes })
+              const changed = { ...address, ...changes }
+              setAddress(changed)
+              onAddressChange(changed)
               forgetError()
             }}
           />
@@ -220,6 +223,7 @@ function CheckoutForm({ initialAddress, countries }: CheckoutFormProps) {
 
 export default function CheckoutPage() {
   const { user } = useAuth()
+  const { typedAddress, setTypedAddress } = useCart()
   const config = useShopConfig()
   const orders = useOrders()
 
@@ -247,9 +251,13 @@ export default function CheckoutPage() {
     )
   }
 
+  const lastAddress = orders.data?.items[0]?.shipping_address
+  // Never what someone else typed on this browser.
+  const typed = typedAddress?.userId === user?.id ? typedAddress?.address : undefined
   return (
     <CheckoutForm
-      initialAddress={getInitialAddress(user, orders.data?.items[0]?.shipping_address, countries)}
+      initialAddress={typed ?? getInitialAddress(user, lastAddress, countries)}
+      onAddressChange={(address) => setTypedAddress({ userId: user?.id, address })}
       countries={countries}
     />
   )

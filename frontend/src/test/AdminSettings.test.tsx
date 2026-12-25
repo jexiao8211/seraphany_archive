@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import SettingsPage from '../pages/admin/SettingsPage'
@@ -65,4 +65,22 @@ it('says so and closes the form when the rate was deleted by someone else', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(await screen.findByRole('button', { name: 'Add shipping rate' })).toBeInTheDocument()
   expect(screen.getByText('Could not save the shipping rate.')).toBeInTheDocument()
+})
+
+it('lets no other form open while a rate is being saved', async () => {
+  let finish: (saved: ShippingRate) => void = () => {}
+  vi.mocked(api.getShippingRates).mockResolvedValue([
+    standard,
+    { ...standard, id: 2, name: 'Fast' },
+  ])
+  vi.mocked(api.saveShippingRate).mockReturnValue(new Promise((resolve) => (finish = resolve)))
+  renderApp(<SettingsPage />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Standard' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Edit Fast' })).toBeDisabled()
+
+  await act(async () => finish(standard))
+  expect(screen.getByRole('button', { name: 'Add shipping rate' })).toHaveFocus()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit Fast' })).toBeEnabled())
 })

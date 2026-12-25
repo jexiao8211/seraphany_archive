@@ -54,3 +54,27 @@ it('puts a removed product back', async () => {
   expect(api.getAdminProducts).toHaveBeenCalledWith(expect.objectContaining({ removed: true }))
   expect(api.updateProduct).toHaveBeenCalledWith(1, { is_available: true })
 })
+
+it('keeps a category that was chosen before the search began', async () => {
+  renderApp(<ProductsPage />)
+  await screen.findByText('Silk Dress')
+  await userEvent.type(screen.getByRole('searchbox'), 'pearl')
+  await userEvent.selectOptions(screen.getByLabelText('Category'), 'dresses')
+  await waitFor(() =>
+    expect(api.getAdminProducts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'pearl', category: 'dresses' })
+    )
+  )
+})
+
+it('does not call the list empty when only the last page is', async () => {
+  vi.stubGlobal('scrollTo', vi.fn())
+  vi.mocked(api.getAdminProducts).mockImplementation(async ({ page } = {}) =>
+    page === 1 ? makePage([makeProduct()], 24) : { ...makePage([], 24), page: 2 }
+  )
+  renderApp(<ProductsPage />, { path: '/admin/products?page=2' })
+  const back = await screen.findByRole('button', { name: 'Back to page 1' })
+  expect(screen.queryByText('No products yet')).not.toBeInTheDocument()
+  await userEvent.click(back)
+  expect(await screen.findByText('Silk Dress')).toBeInTheDocument()
+})

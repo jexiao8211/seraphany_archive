@@ -9,7 +9,7 @@ import { getMessages, NEWSLETTER_CSV_URL, setMessageDone } from '../../services/
 import { queryKeys } from '../../services/queryKeys'
 import type { ContactMessage, MessageTopic } from '../../types'
 import { getErrorMessage } from '../../utils/errors'
-import { formatDate } from '../../utils/format'
+import { formatDate, getMailLink } from '../../utils/format'
 
 const TABS = [
   { value: 'new', label: 'New' },
@@ -25,9 +25,6 @@ const TOPICS: Record<MessageTopic, { label: string; subject: string }> = {
 // A date without a time is midnight in London, which is still the day before in America.
 const formatDay = (day: string) =>
   new Date(day).toLocaleDateString([], { timeZone: 'UTC', dateStyle: 'full' })
-
-const replyAddress = ({ email, topic }: ContactMessage) =>
-  `mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(TOPICS[topic].subject)}`
 
 export default function MessagesPage() {
   const { showSuccess, showError } = useToast()
@@ -81,7 +78,7 @@ export default function MessagesPage() {
                 <p className="admin-message-text">{message.message}</p>
                 <div className="admin-row-actions">
                   <a
-                    href={replyAddress(message)}
+                    href={getMailLink(message.email, TOPICS[message.topic].subject)}
                     className="button primary small"
                     aria-label={`Reply to ${message.name}`}
                   >

@@ -13,6 +13,11 @@ export default function SearchField({ label, value, onSearch }: SearchFieldProps
   const [text, setText] = useState(value)
   const reported = useRef(value)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  // The page may change its other filters before the timer ends. An older onSearch would undo that.
+  const latestOnSearch = useRef(onSearch)
+  useEffect(() => {
+    latestOnSearch.current = onSearch
+  }, [onSearch])
 
   // Follows the browser's Back button, but never undoes what is being typed.
   useEffect(() => {
@@ -28,7 +33,7 @@ export default function SearchField({ label, value, onSearch }: SearchFieldProps
     clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       reported.current = typed.trim()
-      onSearch(typed.trim())
+      latestOnSearch.current(typed.trim())
     }, DELAY_MS)
   }
 

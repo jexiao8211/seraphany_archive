@@ -103,7 +103,13 @@ export default function RateSection<Rate extends { id: number }, Data>({
         <button type="submit" disabled={saveRate.isPending} className="button primary small">
           Save
         </button>
-        <button type="button" onClick={cancel} className="button secondary small">
+        {/* The answer closes the form that is open, so that has to stay the one being saved. */}
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={saveRate.isPending}
+          className="button secondary small"
+        >
           Cancel
         </button>
       </div>
@@ -126,6 +132,7 @@ export default function RateSection<Rate extends { id: number }, Data>({
                 <div className="admin-row-actions">
                   <button
                     className="text-link"
+                    disabled={saveRate.isPending}
                     onClick={() => open(rate.id)}
                     aria-label={`Edit ${getName(rate)}`}
                   >

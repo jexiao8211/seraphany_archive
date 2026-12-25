@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import * as api from '../services/api'
 import { queryKeys } from '../services/queryKeys'
@@ -26,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isUnknown, setIsUnknown] = useState(false)
+  const otherTabs = useRef<BroadcastChannel>(undefined)
+  const userId = user?.id ?? null
 
   const forgetUser = useCallback(() => {
     setUser(null)
@@ -45,13 +47,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setIsLoading(false))
   }, [])
 
-  const login = async (email: string, password: string) =>
-    setUser(await api.login({ email, password }))
+  // All tabs share one login. When it becomes someone else's in another tab, this one starts again,
+  // or it would show one person's name and act for the other.
+  useEffect(() => {
+    let channel: BroadcastChannel
+    try {
+      channel = new BroadcastChannel('seraphany_login')
+    } catch {
+      return // A browser may block this along with storage. The shop works without it.
+    }
+    channel.onmessage = ({ data }) => {
+      if (data !== userId) window.location.reload()
+    }
+    otherTabs.current = channel
+    return () => channel.close()
+  }, [userId])
 
-  const register = async (newUser: RegisterData) => setUser(await api.register(newUser))
+  const startSession = (newUser: User) => {
+    otherTabs.current?.postMessage(newUser.id)
+    setUser(newUser)
+  }
+
+  const login = async (email: string, password: string) =>
+    startSession(await api.login({ email, password }))
+
+  const register = async (newUser: RegisterData) => startSession(await api.register(newUser))
 
   const logout = async () => {
     await api.logout()
+    otherTabs.current?.postMessage(null)
     forgetUser()
   }
 

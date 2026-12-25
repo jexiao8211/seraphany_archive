@@ -7,6 +7,17 @@
   padding: var(--spacing-md) var(--spacing-xl) 0;
 }
 
+/* A message above every admin page, in line with it. */
+.admin-notice {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--spacing-md) var(--spacing-xl) 0;
+}
+
+.admin-notice .admin-problem {
+  margin: 0;
+}
+
 /* Also the links that switch what a list shows. */
 .admin-nav-link {
   padding: var(--spacing-sm) 0;
@@ -41,10 +52,15 @@
     padding: var(--spacing-sm) var(--spacing-md) 0;
     font-size: var(--font-size-sm);
   }
+
+  .admin-notice {
+    padding: var(--spacing-md) var(--spacing-md) 0;
+  }
 }
 
 @media print {
-  .admin-nav {
+  .admin-nav,
+  .admin-notice {
     display: none;
   }
 }

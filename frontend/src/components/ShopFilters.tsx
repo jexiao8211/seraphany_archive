@@ -88,6 +88,10 @@ export default function ShopFilters({ filters, onChange }: ShopFiltersProps) {
   )
 }
 
+/** A number field also takes .5 and 1e3, which mean nothing in the address. */
+const toPlainNumber = (text: string) =>
+  /^(\d+(\.\d+)?)?$/.test(text) ? text : String(Number(text))
+
 interface PriceFilterProps {
   min?: number
   max?: number
@@ -106,8 +110,9 @@ function PriceFilter({ min, max, onChange }: PriceFilterProps) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    const isSwapped = low !== '' && high !== '' && Number(low) > Number(high)
-    onChange(isSwapped ? { min_price: high, max_price: low } : { min_price: low, max_price: high })
+    const [from, to] = [low, high].map(toPlainNumber)
+    const isSwapped = from !== '' && to !== '' && Number(from) > Number(to)
+    onChange(isSwapped ? { min_price: to, max_price: from } : { min_price: from, max_price: to })
   }
 
   const inputProps = {

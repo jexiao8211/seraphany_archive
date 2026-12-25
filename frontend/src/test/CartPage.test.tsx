@@ -53,6 +53,7 @@ it('offers what is left when the cart asks for too many', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Change to 2' }))
 
   expect(within(screen.getByRole('group')).getByText('2')).toBeInTheDocument()
+  expect(screen.getByRole('group')).toHaveFocus() // the used button is gone
   expect(screen.queryByText('Only 2 left')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'One more Silk Dress' })).toBeDisabled()
   expect(checkoutLink()).toBeInTheDocument()

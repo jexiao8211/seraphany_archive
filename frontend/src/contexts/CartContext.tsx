@@ -1,8 +1,14 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { CartItem } from '../types'
+import type { CartItem, ShippingAddress } from '../types'
 
 const STORAGE_KEY = 'seraphany_cart'
+
+/** The address of an order that is not placed yet, and who typed it. */
+interface TypedAddress {
+  userId: number | undefined
+  address: ShippingAddress
+}
 
 interface CartContextType {
   items: CartItem[]
@@ -11,7 +17,11 @@ interface CartContextType {
   removeItem: (id: number) => void
   /** Setting a quantity below 1 removes the item. */
   updateQuantity: (id: number, quantity: number) => void
+  /** Also forgets the typed address. */
   clearCart: () => void
+  /** Kept while the customer looks at other pages. */
+  typedAddress: TypedAddress | null
+  setTypedAddress: (typed: TypedAddress) => void
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined)
@@ -25,9 +35,10 @@ function isCartItem(item: Partial<CartItem> | null): item is CartItem {
   )
 }
 
-function readCart(json: string | null): CartItem[] {
+function readCart(): CartItem[] {
   try {
-    const saved: unknown = JSON.parse(json ?? '[]')
+    // Only reading it already fails in a browser that blocks storage.
+    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
     return Array.isArray(saved) ? saved.filter(isCartItem) : []
   } catch {
     return []
@@ -35,7 +46,8 @@ function readCart(json: string | null): CartItem[] {
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState(() => readCart(localStorage.getItem(STORAGE_KEY)))
+  const [items, setItems] = useState(readCart)
+  const [typedAddress, setTypedAddress] = useState<TypedAddress | null>(null)
 
   useEffect(() => {
     try {
@@ -48,7 +60,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Follow changes made in another tab, or this one would overwrite them.
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) setItems(readCart(event.newValue))
+      if (event.key === STORAGE_KEY) setItems(readCart())
     }
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
@@ -78,7 +90,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     addItem,
     removeItem,
     updateQuantity,
-    clearCart: () => setItems([]),
+    clearCart: () => {
+      setItems([])
+      setTypedAddress(null)
+    },
+    typedAddress,
+    setTypedAddress,
   }
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>
 }

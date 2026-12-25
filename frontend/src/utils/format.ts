@@ -33,3 +33,7 @@ export function formatDays({
   if (min === null) return `up to ${countDays(max)}`
   return min === max ? countDays(max) : `${min}–${countDays(max)}`
 }
+
+/** A link that starts a mail. Encoded, because an address may hold a ? or %. */
+export const getMailLink = (email: string, subject: string): string =>
+  `mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}`

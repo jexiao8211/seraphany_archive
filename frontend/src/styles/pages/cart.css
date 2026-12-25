@@ -10,8 +10,9 @@
   font-weight: 700;
 }
 
-/* Shows keyboard users where they are after an item is removed. */
-.cart-title:focus-visible {
+/* Shows keyboard users where they are after the button they used is gone. */
+.cart-title:focus-visible,
+.cart-item-quantity:focus-visible {
   outline: 2px solid var(--color-primary);
 }
 

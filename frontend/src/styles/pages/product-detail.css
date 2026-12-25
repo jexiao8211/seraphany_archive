@@ -15,6 +15,7 @@
   position: sticky;
   top: 14rem; /* clears the sticky header */
   color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .product-detail-info h1 {
@@ -120,6 +121,7 @@
 
 .related-product-name {
   margin-top: var(--spacing-sm);
+  overflow-wrap: anywhere;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }

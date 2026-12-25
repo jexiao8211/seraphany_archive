@@ -10,7 +10,7 @@ import OrderStatusBadge from '../../components/OrderStatusBadge'
 import { useToast } from '../../contexts/ToastContext'
 import type { ShippingAddress } from '../../types'
 import { getAddressLines } from '../../utils/address'
-import { formatDate, formatTime } from '../../utils/format'
+import { formatDate, formatTime, getMailLink } from '../../utils/format'
 
 export default function OrderPage() {
   const { showSuccess, showError } = useToast()
@@ -67,7 +67,7 @@ export default function OrderPage() {
               {order.customer_name}
               <br />
               <a
-                href={`mailto:${order.customer_email}?subject=${encodeURIComponent(`Your order #${order.id}`)}`}
+                href={getMailLink(order.customer_email, `Your order #${order.id}`)}
                 className="text-link"
               >
                 {order.customer_email}
