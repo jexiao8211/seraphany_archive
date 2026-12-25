@@ -28,10 +28,10 @@ function renderEditPage() {
 
 it('explains what is missing instead of submitting', async () => {
   const onSubmit = vi.fn()
-  renderApp(<ProductForm submitLabel="Create" isSaving={false} onSubmit={onSubmit} />)
+  renderApp(<ProductForm isSaving={false} onSubmit={onSubmit} />)
   await userEvent.clear(screen.getByLabelText('Stock'))
   await userEvent.type(screen.getByLabelText('Stock'), '1.5')
-  await userEvent.click(screen.getByRole('button', { name: 'Create' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add product' }))
   expect(screen.getByText('Product name is required')).toBeInTheDocument()
   expect(screen.getByText(/price must be more than 0/i)).toBeInTheDocument()
   expect(screen.getByText(/stock must be a whole number/i)).toBeInTheDocument()
@@ -47,12 +47,7 @@ it('saves a photo that was only picked, with no separate upload step', async () 
   const onSubmit = vi.fn()
   const { id, is_available, ...data } = makeProduct()
   renderApp(
-    <ProductForm
-      product={{ id, is_available, ...data }}
-      submitLabel="Save"
-      isSaving={false}
-      onSubmit={onSubmit}
-    />
+    <ProductForm product={{ id, is_available, ...data }} isSaving={false} onSubmit={onSubmit} />
   )
   await userEvent.upload(fileInput(), photo)
   await screen.findByRole('img', { name: 'Photo 2' })
@@ -68,9 +63,9 @@ it('saves a photo that was only picked, with no separate upload step', async () 
 
 it('cannot be submitted while a photo is still uploading', async () => {
   vi.mocked(api.uploadProductImages).mockReturnValue(new Promise(() => {}))
-  renderApp(<ProductForm submitLabel="Save" isSaving={false} onSubmit={vi.fn()} />)
+  renderApp(<ProductForm isSaving={false} onSubmit={vi.fn()} />)
   await userEvent.upload(fileInput(), photo)
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Add product' })).toBeDisabled()
 })
 
 it('sends only what was edited, so that a sale in the meantime keeps its stock', async () => {

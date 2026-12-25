@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useSingleMutation } from '../hooks/useSingleMutation'
 import { subscribe } from '../services/api'
+import { onSubmit } from '../utils/forms'
 import { FormError, FormSuccess } from './FormMessage'
 
 const LINKS = [
@@ -16,11 +16,6 @@ export default function Footer() {
   const [email, setEmail] = useState('')
   const signUp = useSingleMutation({ mutationFn: () => subscribe(email) })
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    signUp.mutate()
-  }
-
   return (
     <footer className="footer">
       <div className="footer-container">
@@ -28,7 +23,7 @@ export default function Footer() {
           {signUp.isSuccess ? (
             <FormSuccess>You're on the list. Thank you!</FormSuccess>
           ) : (
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={onSubmit(() => signUp.mutate())}>
               <label htmlFor="newsletter-email">Subscribe to our newsletter</label>
               <div className="footer-newsletter-row">
                 <input

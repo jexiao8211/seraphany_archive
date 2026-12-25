@@ -13,7 +13,7 @@ import { useAdminMutation } from './useAdminMutation'
 // Both kinds of rates change what a cart costs, and where the shop delivers.
 const CHANGES: QueryKey[] = [queryKeys.config, queryKeys.products.all]
 
-interface RateFormProps<Rate, Data> {
+export interface RateFormProps<Rate, Data> {
   /** The rate to edit. Leave out to add one. */
   rate?: Rate
   onSave: (data: Data) => void

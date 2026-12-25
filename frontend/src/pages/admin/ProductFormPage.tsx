@@ -45,7 +45,6 @@ function ProductEditor({ product }: { product?: Product }) {
     <AdminPage title={original ? 'Edit product' : 'New product'}>
       <ProductForm
         product={original}
-        submitLabel={original ? 'Save' : 'Add product'}
         isSaving={save.isPending}
         error={save.error}
         onSubmit={save.mutate}

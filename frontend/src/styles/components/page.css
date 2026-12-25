@@ -34,12 +34,6 @@
   color: var(--color-text-muted);
 }
 
-.page-actions {
-  display: flex;
-  justify-content: center;
-  gap: var(--spacing-md);
-}
-
 .card {
   padding: var(--spacing-xl);
   border-radius: var(--radius-lg);
@@ -64,8 +58,7 @@
     padding: var(--spacing-md);
   }
 
-  .page-header,
-  .page-actions {
+  .page-header {
     flex-direction: column;
     align-items: stretch;
   }

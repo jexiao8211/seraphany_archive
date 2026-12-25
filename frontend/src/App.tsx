@@ -28,6 +28,7 @@ import RegisterPage from './pages/RegisterPage'
 import RentalsPage from './pages/RentalsPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import UnsubscribePage from './pages/UnsubscribePage'
+import { queryKeys } from './services/queryKeys'
 import { isRefused } from './utils/errors'
 
 // Customers don't download the admin pages.
@@ -52,6 +53,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+// Customers and other admins change these things too, so an earlier answer may be out of date.
+queryClient.setQueryDefaults(queryKeys.admin.all, { staleTime: 0 })
 
 export default function App() {
   return (

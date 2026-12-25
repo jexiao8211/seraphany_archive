@@ -42,11 +42,6 @@
   background-color: var(--color-primary);
 }
 
-.footer-newsletter-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .footer-newsletter .form-alert {
   margin: var(--spacing-md) 0 0;
 }

@@ -5,11 +5,6 @@
   gap: var(--spacing-2xl);
 }
 
-.checkout-delivery {
-  min-width: 0;
-  border: none;
-}
-
 .checkout-summary .order-summary {
   margin: var(--spacing-lg) 0;
 }

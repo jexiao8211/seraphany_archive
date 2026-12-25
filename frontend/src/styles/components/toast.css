@@ -47,14 +47,6 @@
   content: '✕ ';
 }
 
-.toast-warning {
-  --toast-color: #f59e0b;
-}
-
-.toast-warning .toast-message::before {
-  content: '⚠ ';
-}
-
 .toast-close {
   font-size: 1.2rem;
   font-weight: bold;

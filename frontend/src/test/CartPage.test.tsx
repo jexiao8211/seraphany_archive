@@ -4,14 +4,11 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import CartPage from '../pages/CartPage'
 import * as api from '../services/api'
 import type { QuoteRequest } from '../types'
-import { customer, makeOrder, makePage, renderApp } from './helpers'
+import { customer, fillCart, makeOrder, makePage, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
 const dress = { id: 1, name: 'Silk Dress', price: 120, quantity: 1, image: '/a_full.webp' }
-
-const fillCart = (...items: object[]) =>
-  localStorage.setItem('seraphany_cart', JSON.stringify(items))
 
 /** The API's answer for a shop where every product costs `price` and `available` are left. */
 const answerQuotes = ({ price = 120, available = 5, name = 'Silk Dress' as string | null } = {}) =>
@@ -23,7 +20,6 @@ const answerQuotes = ({ price = 120, available = 5, name = 'Silk Dress' as strin
       price,
       available,
       image: null,
-      line_total: price * quantity,
     })),
     subtotal: 0,
     shipping_options: [],

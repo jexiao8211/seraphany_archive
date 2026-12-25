@@ -80,7 +80,7 @@ export default function OrderActions({ order }: { order: AdminOrder }) {
 
   return (
     <section className="card">
-      <h2 className="card-title admin-next-step" ref={headingRef} tabIndex={-1}>
+      <h2 className="card-title" ref={headingRef} tabIndex={-1}>
         {getHeading(order)}
       </h2>
 

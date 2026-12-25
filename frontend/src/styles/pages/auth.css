@@ -37,11 +37,6 @@
   margin: 0;
 }
 
-.form-alert:focus,
-.form-success:focus {
-  outline: none;
-}
-
 .password-field {
   position: relative;
 }

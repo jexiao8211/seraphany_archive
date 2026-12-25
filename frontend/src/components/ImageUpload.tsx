@@ -104,7 +104,7 @@ export default function ImageUpload({
   }
 
   return (
-    <fieldset className="image-upload">
+    <fieldset>
       <legend className="form-label">Photos</legend>
 
       {images.length > 0 && (

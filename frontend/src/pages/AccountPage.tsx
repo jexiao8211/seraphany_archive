@@ -1,6 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { TextField } from '../components/FormField'
 import { FormError } from '../components/FormMessage'
@@ -11,8 +9,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { useSingleMutation } from '../hooks/useSingleMutation'
 import { changePassword } from '../services/api'
-import { queryKeys } from '../services/queryKeys'
 import type { User } from '../types'
+import { onSubmit } from '../utils/forms'
 
 export default function AccountPage() {
   const { user, isLoading, logout } = useAuth()
@@ -50,25 +48,16 @@ export default function AccountPage() {
 function NameForm({ user }: { user: User }) {
   const { updateProfile } = useAuth()
   const { showSuccess } = useToast()
-  const queryClient = useQueryClient()
   const [firstName, setFirstName] = useState(user.first_name)
   const [lastName, setLastName] = useState(user.last_name)
 
   const save = useSingleMutation({
     mutationFn: () => updateProfile({ first_name: firstName, last_name: lastName }),
-    onSuccess: () => {
-      showSuccess('Name saved')
-      return queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
-    },
+    onSuccess: () => showSuccess('Name saved'),
   })
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    save.mutate()
-  }
-
   return (
-    <form onSubmit={handleSubmit}>
+    <form onSubmit={onSubmit(() => save.mutate())}>
       <p>{user.email}</p>
       <div className="form-row">
         <TextField
@@ -132,13 +121,8 @@ function PasswordForm({ email, onSaved }: { email: string; onSaved: () => void }
     onSuccess: onSaved,
   })
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    save.mutate()
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="account-password">
+    <form onSubmit={onSubmit(() => save.mutate())} className="account-password">
       {/* Tells password managers which account this is. */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
       <PasswordField

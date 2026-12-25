@@ -8,12 +8,11 @@ const dress = { id: 1, name: 'Silk Dress', price: 19.99, image: '' }
 const renderCart = () => renderHook(useCart, { wrapper: CartProvider }).result
 
 describe('cart', () => {
-  it('adds, counts, totals and removes', () => {
+  it('adds, counts and removes', () => {
     const cart = renderCart()
     act(() => cart.current.addItem(dress))
     act(() => cart.current.addItem(dress))
     expect(cart.current.itemCount).toBe(2)
-    expect(cart.current.total).toBeCloseTo(39.98)
     act(() => cart.current.updateQuantity(1, 0))
     expect(cart.current.items).toEqual([])
   })

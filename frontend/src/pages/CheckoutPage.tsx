@@ -64,10 +64,10 @@ function CheckoutForm({ initialAddress, countries }: CheckoutFormProps) {
       return { id, paymentUrl }
     },
     onSuccess: ({ id, paymentUrl }) => {
-      refreshOrders()
       // First, so that Back from the payment page leads to the order and not to an empty checkout.
       navigate(`/orders/${id}`, { replace: true })
       if (paymentUrl) window.location.assign(paymentUrl)
+      else refreshOrders()
     },
     // After no answer at all the order may exist and hold the items, which a new quote would call
     // sold out. The same request again returns that order, so leave everything as it is.
@@ -198,9 +198,9 @@ function CheckoutForm({ initialAddress, countries }: CheckoutFormProps) {
           <ItemList items={lines} />
           <OrderSummary
             subtotal={quote.data?.subtotal ?? getSubtotal(lines)}
-            shipping={quote.data?.shipping_amount ?? null}
-            tax={quote.data?.tax_amount ?? null}
-            total={quote.data?.total ?? getSubtotal(lines)}
+            shipping_amount={quote.data?.shipping_amount ?? null}
+            tax_amount={quote.data?.tax_amount ?? null}
+            total_amount={quote.data?.total ?? getSubtotal(lines)}
             unknownText="–"
           />
           <div role="status">{obstacle && <p className="form-error">{obstacle}</p>}</div>

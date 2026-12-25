@@ -1,12 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { useSingleMutation } from '../hooks/useSingleMutation'
 import { sendMessage } from '../services/api'
-import { queryKeys } from '../services/queryKeys'
 import type { MessageTopic, NewMessage } from '../types'
-import { FormField, TextField } from './FormField'
+import { onSubmit } from '../utils/forms'
+import { FormField, SelectField, TextField } from './FormField'
 import { FormError, FormSuccess } from './FormMessage'
 
 const TOPICS: Array<{ value: MessageTopic; label: string }> = [
@@ -18,7 +16,6 @@ const TOPICS: Array<{ value: MessageTopic; label: string }> = [
 /** Sends the shop a message. Leave out `topic` to let the visitor choose one. */
 export default function ContactForm({ topic }: { topic?: MessageTopic }) {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
   const [typed, setTyped] = useState<Partial<NewMessage>>({})
   const set = (change: Partial<NewMessage>) => setTyped({ ...typed, ...change })
 
@@ -37,35 +34,27 @@ export default function ContactForm({ topic }: { topic?: MessageTopic }) {
         ...message,
         preferred_date: (hasDate && message.preferred_date) || undefined,
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.admin.all }),
   })
 
   if (send.isSuccess) {
     return <FormSuccess>Thank you. We'll reply to {message.email}.</FormSuccess>
   }
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    send.mutate()
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="contact-form">
+    <form onSubmit={onSubmit(() => send.mutate())} className="contact-form">
       {!topic && (
-        <FormField label="About" htmlFor="topic">
-          <select
-            id="topic"
-            className="form-input"
-            value={message.topic}
-            onChange={(event) => set({ topic: event.target.value as MessageTopic })}
-          >
-            {TOPICS.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </FormField>
+        <SelectField
+          label="About"
+          name="topic"
+          value={message.topic}
+          onChange={(event) => set({ topic: event.target.value as MessageTopic })}
+        >
+          {TOPICS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </SelectField>
       )}
       <div className="form-row">
         <TextField

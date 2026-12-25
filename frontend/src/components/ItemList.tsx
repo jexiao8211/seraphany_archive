@@ -14,7 +14,7 @@ export interface ListedItem {
 /** What was, or is about to be, ordered. */
 export default function ItemList({ items }: { items: ListedItem[] }) {
   return (
-    <ul className="item-list">
+    <ul>
       {items.map(({ id, name, image, price, quantity, problem }) => (
         <li key={id} className="item-list-row">
           <img src={getThumbnailUrl(image)} alt="" className="item-list-image" />

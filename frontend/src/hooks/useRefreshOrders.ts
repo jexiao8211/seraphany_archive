@@ -8,6 +8,5 @@ export function useRefreshOrders() {
   return useCallback(() => {
     queryClient.invalidateQueries({ queryKey: queryKeys.orders.all })
     queryClient.invalidateQueries({ queryKey: queryKeys.products.all })
-    queryClient.invalidateQueries({ queryKey: queryKeys.admin.all })
   }, [queryClient])
 }

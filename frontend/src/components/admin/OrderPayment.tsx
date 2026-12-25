@@ -21,12 +21,7 @@ export default function OrderPayment({ order }: { order: AdminOrder }) {
   return (
     <section className="card">
       <h2 className="card-title">Payment</h2>
-      <OrderSummary
-        subtotal={order.subtotal}
-        shipping={order.shipping_amount}
-        tax={order.tax_amount}
-        total={order.total_amount}
-      />
+      <OrderSummary {...order} />
       <div className="admin-payment">
         {order.payment_status === 'UNPAID' ? (
           <p>Not paid</p>

@@ -24,7 +24,6 @@ export default function UsersPage() {
     queryKey: queryKeys.admin.users(filters),
     queryFn: () => getUsers(filters),
     placeholderData: keepPreviousData,
-    staleTime: 0,
   })
 
   const changeRole = useAdminMutation({

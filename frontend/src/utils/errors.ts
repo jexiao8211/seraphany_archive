@@ -1,19 +1,9 @@
 import { isAxiosError } from 'axios'
 
-/** The API sends `detail` as a sentence, or as a list of field problems for a 422. */
+/** The sentence the API sent as `detail`, or the fallback when it sent none. */
 export function getErrorMessage(error: unknown, fallback: string): string {
-  if (!isAxiosError(error)) return fallback
-  const detail: unknown = error.response?.data?.detail
-  if (typeof detail === 'string') return detail
-  if (Array.isArray(detail) && typeof detail[0]?.msg === 'string') {
-    const message = detail[0].msg.replace(/^Value error, /, '')
-    // Problems with the whole body or a list entry have no field name to show.
-    const field: unknown = detail[0].loc?.at(-1)
-    return typeof field === 'string' && !['body', 'shipping_address'].includes(field)
-      ? `${field.replaceAll('_', ' ')}: ${message}`
-      : message
-  }
-  return fallback
+  const detail: unknown = isAxiosError(error) && error.response?.data?.detail
+  return typeof detail === 'string' ? detail : fallback
 }
 
 /** Whether the item does not exist, or belongs to someone else. */

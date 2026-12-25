@@ -133,12 +133,7 @@ export default function OrderDetailsPage() {
         <OrderSections order={order} />
 
         <section className="card" aria-label="Total">
-          <OrderSummary
-            subtotal={order.subtotal}
-            shipping={order.shipping_amount}
-            tax={order.tax_amount}
-            total={order.total_amount}
-          />
+          <OrderSummary {...order} />
         </section>
 
         <div className="order-cancel">

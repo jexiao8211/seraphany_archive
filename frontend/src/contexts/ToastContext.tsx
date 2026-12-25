@@ -6,7 +6,7 @@ const TOAST_DURATION = 4000
 interface Toast {
   id: string
   message: string
-  type: 'success' | 'error' | 'warning'
+  type: 'success' | 'error'
 }
 
 type ShowToast = (message: string) => void
@@ -14,7 +14,6 @@ type ShowToast = (message: string) => void
 interface ToastContextType {
   showSuccess: ShowToast
   showError: ShowToast
-  showWarning: ShowToast
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined)
@@ -33,7 +32,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setToasts((current) => [...current, { id, message, type }])
       setTimeout(() => remove(id), TOAST_DURATION)
     }
-    return { showSuccess: show('success'), showError: show('error'), showWarning: show('warning') }
+    return { showSuccess: show('success'), showError: show('error') }
   }, [remove])
 
   return (

@@ -55,6 +55,21 @@ button {
   background: none;
 }
 
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+fieldset {
+  min-width: 0;
+  border: none;
+}
+
 img {
   max-width: 100%;
   height: auto;
@@ -71,6 +86,11 @@ select {
 :focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
+}
+
+/* Only a script moves the focus here, so that a screen reader says what is new. */
+[tabindex='-1']:focus {
+  outline: none;
 }
 
 .app-layout {

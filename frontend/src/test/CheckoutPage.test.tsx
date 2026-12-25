@@ -1,26 +1,15 @@
 import { AxiosError } from 'axios'
-import type { AxiosResponse } from 'axios'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import CheckoutPage from '../pages/CheckoutPage'
 import * as api from '../services/api'
-import type { Quote, QuoteRequest, ShippingAddress } from '../types'
-import { customer, makeOrder, makePage, renderApp } from './helpers'
+import type { Quote, QuoteRequest } from '../types'
+import { address, customer, fillCart, makeOrder, makePage, refusal, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
-const address: ShippingAddress = {
-  full_name: 'Jane Doe',
-  street: '1 Main Street',
-  street2: '',
-  city: 'New York',
-  state: 'NY',
-  zip_code: '10001',
-  country: 'US',
-  phone: '',
-}
 const standard = { id: 1, name: 'Standard', price: 0, min_days: 5, max_days: 8 }
 const express = { id: 2, name: 'Express', price: 25, min_days: null, max_days: 2 }
 
@@ -41,7 +30,6 @@ const quoteFor = ({ items, country, state, shipping_rate_id }: QuoteRequest): Qu
         image: null,
         quantity: items[0].quantity,
         available: 5,
-        line_total: subtotal,
       },
     ],
     subtotal,
@@ -52,9 +40,6 @@ const quoteFor = ({ items, country, state, shipping_rate_id }: QuoteRequest): Qu
     total: isServed ? subtotal + chosen.price + tax : subtotal,
   }
 }
-
-const refusal = (status: number, detail: string) =>
-  new AxiosError('x', '', undefined, null, { status, data: { detail } } as AxiosResponse)
 
 const goTo = vi.fn()
 const payButton = (amount: string) => screen.findByRole('button', { name: `Pay ${amount}` })
@@ -71,10 +56,7 @@ const renderCheckout = () =>
 
 beforeEach(() => {
   price = 120
-  localStorage.setItem(
-    'seraphany_cart',
-    JSON.stringify([{ id: 1, name: 'Silk Dress', price: 120, quantity: 1 }])
-  )
+  fillCart({ id: 1, name: 'Silk Dress', price: 120, quantity: 1 })
   vi.stubGlobal('location', { ...window.location, assign: goTo })
   vi.mocked(api.getCurrentUser).mockResolvedValue(customer)
   vi.mocked(api.getShopConfig).mockResolvedValue({
@@ -148,7 +130,7 @@ it('shows the new total when prices changed, and orders at that one as a new req
   renderCheckout()
   const button = await payButton('$120.00')
   price = 150
-  vi.mocked(api.createOrder).mockRejectedValueOnce(refusal(409, 'Prices have changed.'))
+  vi.mocked(api.createOrder).mockRejectedValueOnce(refusal('Prices have changed.'))
   await userEvent.click(button)
   expect(await screen.findByText('Prices have changed.')).toHaveFocus()
 

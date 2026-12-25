@@ -14,7 +14,6 @@ export interface User {
   first_name: string
   last_name: string
   is_admin: boolean
-  created_at: string | null
 }
 
 export interface LoginCredentials {
@@ -112,7 +111,6 @@ export interface Quote {
     quantity: number
     /** How many can be bought. Less than quantity means the cart must change. */
     available: number
-    line_total: number
   }>
   subtotal: number
   /** Empty until a country is given, and when the shop does not deliver there. */
@@ -160,7 +158,6 @@ export interface OrderItem {
 
 export interface Order {
   id: number
-  user_id: number
   subtotal: number
   shipping_amount: number
   tax_amount: number
@@ -182,7 +179,6 @@ export interface Order {
   delivered_at: string | null
   cancelled_at: string | null
   created_at: string
-  updated_at: string
 }
 
 export interface AdminOrder extends Order {
@@ -206,7 +202,6 @@ export interface AdminOrderFilters {
   page?: number
   limit?: number
   status?: OrderStatus
-  payment_status?: PaymentStatus
   /** Only orders with a refund that failed, or that has to be paid by hand. */
   refund_problems?: boolean
   /** An order number, or part of the customer's name or email. */

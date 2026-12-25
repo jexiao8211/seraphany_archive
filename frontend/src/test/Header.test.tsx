@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from '../components/Header'
 import * as api from '../services/api'
-import { customer, makePage, makeProduct, renderApp } from './helpers'
+import { customer, fillCart, makePage, makeProduct, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
@@ -39,10 +39,7 @@ describe('Header', () => {
   })
 
   it('counts the items in the cart', () => {
-    localStorage.setItem(
-      'seraphany_cart',
-      JSON.stringify([{ id: 1, name: 'Silk Dress', price: 120, quantity: 3, image: '' }])
-    )
+    fillCart({ id: 1, name: 'Silk Dress', price: 120, quantity: 3, image: '' })
     renderApp(<Header />)
     expect(screen.getByRole('link', { name: 'Cart' })).toHaveTextContent('3')
   })

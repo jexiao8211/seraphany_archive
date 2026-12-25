@@ -10,7 +10,6 @@ export default function AdminLayout() {
   const { data: summary } = useQuery({
     queryKey: queryKeys.admin.summary,
     queryFn: getAdminSummary,
-    staleTime: 0,
     refetchInterval: REFRESH_MS,
   })
   const tabs = [

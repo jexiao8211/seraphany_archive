@@ -175,7 +175,7 @@ it('cancels only after a yes, and names the refund', async () => {
 it('buys again what is still for sale and names the rest', async () => {
   const [dress] = cancelled.items
   const bag = { ...dress, id: 2, product_id: 2, product_name: 'Leather Bag' }
-  const line = { price: 130, image: null, quantity: 1, line_total: 130 }
+  const line = { price: 130, image: null, quantity: 1 }
   vi.mocked(api.getQuote).mockResolvedValue({
     lines: [
       { ...line, product_id: 1, name: 'Silk Dress', available: 1 },

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
+import type { ChangeEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import AuthCard from '../components/AuthCard'
 import { TextField } from '../components/FormField'
@@ -8,6 +8,7 @@ import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
 import { useReturnPath } from '../hooks/useReturnPath'
 import { useSingleMutation } from '../hooks/useSingleMutation'
+import { onSubmit } from '../utils/forms'
 
 export default function RegisterPage() {
   const { user, register } = useAuth()
@@ -26,15 +27,10 @@ export default function RegisterPage() {
     required: true,
   })
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    signUp.mutate()
-  }
-
   return (
     <AuthCard title="Create an account">
       <FormError error={signUp.error} fallback="Could not create your account. Please try again." />
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={onSubmit(() => signUp.mutate())}>
         <div className="form-row">
           <TextField
             label="First name"

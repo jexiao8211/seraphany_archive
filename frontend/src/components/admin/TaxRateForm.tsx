@@ -1,20 +1,19 @@
 import { useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import { US_STATES } from '../../config/constants'
 import type { TaxRate, TaxRateData } from '../../types'
-import { FormField, TextField } from '../FormField'
+import { SelectField, TextField } from '../FormField'
 import { useCountries } from './useCountries'
 import { focusFirst, readForm } from './fields'
+import type { RateFormProps } from './RateSection'
 
 const isPercent = (text: string) => /^\d{1,3}(\.\d{1,3})?$/.test(text) && Number(text) <= 100
 
-interface TaxRateFormProps {
-  rate?: TaxRate
-  onSave: (data: TaxRateData) => void
-  children: ReactNode
-}
-
-export default function TaxRateForm({ rate, onSave, children }: TaxRateFormProps) {
+export default function TaxRateForm({
+  rate,
+  onSave,
+  children,
+}: RateFormProps<TaxRate, TaxRateData>) {
   const countries = useCountries()
   const [country, setCountry] = useState(rate?.country ?? 'US')
   const [errors, setErrors] = useState<{ percent?: string }>({})
@@ -39,30 +38,26 @@ export default function TaxRateForm({ rate, onSave, children }: TaxRateFormProps
   return (
     <form onSubmit={handleSubmit} noValidate>
       <div className="form-row">
-        <FormField label="Country" htmlFor="country">
-          <select
-            id="country"
-            value={country}
-            onChange={(event) => setCountry(event.target.value)}
-            className="form-input"
-            autoFocus
-          >
-            {countries.map(({ code, name }) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </FormField>
+        <SelectField
+          label="Country"
+          name="country"
+          value={country}
+          onChange={(event) => setCountry(event.target.value)}
+          autoFocus
+        >
+          {countries.map(({ code, name }) => (
+            <option key={code} value={code}>
+              {name}
+            </option>
+          ))}
+        </SelectField>
         {country === 'US' && (
-          <FormField label="State" htmlFor="state">
-            <select id="state" name="state" defaultValue={rate?.state ?? ''} className="form-input">
-              <option value="">Whole country</option>
-              {US_STATES.map((state) => (
-                <option key={state}>{state}</option>
-              ))}
-            </select>
-          </FormField>
+          <SelectField label="State" name="state" defaultValue={rate?.state ?? ''}>
+            <option value="">Whole country</option>
+            {US_STATES.map((state) => (
+              <option key={state}>{state}</option>
+            ))}
+          </SelectField>
         )}
       </div>
       <TextField

@@ -27,7 +27,7 @@ export default function FilterTabs({ label, name, tabs }: FilterTabsProps) {
         <Link
           key={tab.value}
           to={addressOf(tab.value)}
-          className="admin-tab"
+          className="admin-nav-link"
           aria-current={tab === current ? 'page' : undefined}
         >
           {tab.label}

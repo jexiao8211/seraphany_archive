@@ -5,7 +5,7 @@ import { CATEGORIES } from '../config/constants'
 import type { Product, ProductData } from '../types'
 import { capitalize } from '../utils/format'
 import { focusFirst, isPrice, isWholeNumber, readForm } from './admin/fields'
-import { FormField, TextField } from './FormField'
+import { FormField, SelectField, TextField } from './FormField'
 import { FormError } from './FormMessage'
 import ImageUpload from './ImageUpload'
 
@@ -14,7 +14,6 @@ const MAX_STOCK = 10_000
 interface ProductFormProps {
   /** The product to edit. Leave out to create a new one. */
   product?: Product
-  submitLabel: string
   isSaving: boolean
   /** Why saving failed. */
   error?: Error | null
@@ -40,7 +39,6 @@ function validate(read: (name: string) => string): Errors {
 
 export default function ProductForm({
   product,
-  submitLabel,
   isSaving,
   error = null,
   onSubmit,
@@ -131,23 +129,19 @@ export default function ProductForm({
         />
       </div>
 
-      <FormField label="Category" htmlFor="category" error={errors.category}>
-        <select
-          id="category"
-          name="category"
-          className="form-input"
-          defaultValue={product?.category ?? ''}
-          aria-invalid={!!errors.category}
-          aria-describedby={errors.category && 'category-error'}
-        >
-          <option value="">Select a category</option>
-          {categories.map((category) => (
-            <option key={category} value={category}>
-              {capitalize(category)}
-            </option>
-          ))}
-        </select>
-      </FormField>
+      <SelectField
+        label="Category"
+        name="category"
+        defaultValue={product?.category ?? ''}
+        error={errors.category}
+      >
+        <option value="">Select a category</option>
+        {categories.map((category) => (
+          <option key={category} value={category}>
+            {capitalize(category)}
+          </option>
+        ))}
+      </SelectField>
 
       <ImageUpload
         images={images}
@@ -165,7 +159,7 @@ export default function ProductForm({
           Cancel
         </Link>
         <button type="submit" disabled={isSaving || isUploading} className="button primary">
-          {isSaving ? 'Saving...' : submitLabel}
+          {isSaving ? 'Saving...' : product ? 'Save' : 'Add product'}
         </button>
       </div>
     </form>

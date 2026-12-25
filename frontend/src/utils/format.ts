@@ -16,6 +16,12 @@ export const capitalize = (text: string): string => text.charAt(0).toUpperCase()
 export const getCountryName = (code: string): string =>
   /^[A-Z]{2}$/.test(code) ? (countryNames.of(code) ?? code) : code
 
+/** Countries with their names, in alphabetical order. */
+export const byName = (codes: string[]) =>
+  codes
+    .map((code) => ({ code, name: getCountryName(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+
 const countDays = (days: number): string => (days === 1 ? '1 day' : `${days} days`)
 
 /** How long a delivery takes, such as "3–5 days". Empty when the shop does not say. */

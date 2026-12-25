@@ -8,11 +8,6 @@
   transition: background-color var(--transition);
 }
 
-.button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .button.primary {
   background-color: var(--color-primary);
   color: var(--color-white);
@@ -59,9 +54,4 @@
 
 .text-link:hover:not(:disabled) {
   color: var(--color-text-primary);
-}
-
-.text-link:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }

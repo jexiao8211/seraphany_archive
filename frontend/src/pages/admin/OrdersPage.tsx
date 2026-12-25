@@ -58,7 +58,6 @@ export default function OrdersPage() {
     queryKey: queryKeys.admin.orders(filters),
     queryFn: () => getAdminOrders(filters),
     placeholderData: keepPreviousData,
-    staleTime: 0,
   })
 
   const counts: Record<string, number | undefined> = {

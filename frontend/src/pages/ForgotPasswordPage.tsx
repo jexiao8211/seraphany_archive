@@ -1,21 +1,16 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import AuthCard from '../components/AuthCard'
 import { TextField } from '../components/FormField'
 import { FormError, FormSuccess } from '../components/FormMessage'
 import { useSingleMutation } from '../hooks/useSingleMutation'
 import { requestPasswordReset } from '../services/api'
+import { onSubmit } from '../utils/forms'
 
 export default function ForgotPasswordPage() {
   const { state } = useLocation()
   const [email, setEmail] = useState<string>(state?.email ?? '') // as typed on the login page
   const request = useSingleMutation({ mutationFn: () => requestPasswordReset(email) })
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    request.mutate()
-  }
 
   return (
     <AuthCard title="Forgot your password?">
@@ -28,7 +23,7 @@ export default function ForgotPasswordPage() {
       ) : (
         <>
           <FormError error={request.error} fallback="Could not send the link. Please try again." />
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={onSubmit(() => request.mutate())}>
             <TextField
               label="Email"
               name="email"

@@ -1,25 +1,18 @@
-import { AxiosError } from 'axios'
-import type { AxiosResponse } from 'axios'
 import { describe, expect, it } from 'vitest'
 import { getErrorMessage } from '../utils/errors'
 import { formatPrice, getCountryName } from '../utils/format'
 import { getImageUrl, getThumbnailUrl, PLACEHOLDER_IMAGE } from '../utils/images'
-
-const apiError = (detail: unknown) =>
-  new AxiosError('x', '', undefined, null, { data: { detail } } as AxiosResponse)
+import { refusal } from './helpers'
 
 describe('getErrorMessage', () => {
   it('uses the sentence the API sent', () => {
-    expect(getErrorMessage(apiError('Email already registered'), 'fallback')).toBe(
+    expect(getErrorMessage(refusal('Email already registered'), 'fallback')).toBe(
       'Email already registered'
     )
   })
-  it('reads the first problem of a validation error', () => {
-    const detail = [{ loc: ['body', 'zip_code'], msg: 'Field required' }]
-    expect(getErrorMessage(apiError(detail), 'fallback')).toBe('zip code: Field required')
-  })
   it('falls back when there is nothing readable', () => {
-    expect(getErrorMessage(apiError({ odd: true }), 'fallback')).toBe('fallback')
+    expect(getErrorMessage(refusal({ odd: true }), 'fallback')).toBe('fallback')
+    expect(getErrorMessage(refusal([{ msg: 'Field required' }]), 'fallback')).toBe('fallback')
     expect(getErrorMessage(new Error('boom'), 'fallback')).toBe('fallback')
   })
 })

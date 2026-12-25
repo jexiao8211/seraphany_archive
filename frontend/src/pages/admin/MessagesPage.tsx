@@ -39,7 +39,6 @@ export default function MessagesPage() {
     queryKey: queryKeys.admin.messages(filters),
     queryFn: () => getMessages(filters),
     placeholderData: keepPreviousData,
-    staleTime: 0,
   })
 
   const toggle = useAdminMutation({

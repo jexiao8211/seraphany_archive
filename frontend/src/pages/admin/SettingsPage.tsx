@@ -63,12 +63,10 @@ export default function SettingsPage() {
   const shippingRates = useQuery({
     queryKey: queryKeys.admin.shippingRates,
     queryFn: getShippingRates,
-    staleTime: 0,
   })
   const taxRates = useQuery({
     queryKey: queryKeys.admin.taxRates,
     queryFn: getTaxRates,
-    staleTime: 0,
   })
   const canDeliver = shippingRates.data?.some(({ is_active }) => is_active) ?? true
 

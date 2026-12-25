@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 
 interface FormFieldProps {
   label: string
@@ -48,6 +48,27 @@ export function TextField({ label, name, error, hint, ...inputProps }: TextField
         aria-invalid={!!error}
         aria-describedby={describedBy || undefined}
         {...inputProps}
+      />
+    </FormField>
+  )
+}
+
+interface SelectFieldProps extends SelectHTMLAttributes<HTMLSelectElement> {
+  label: string
+  name: string
+  error?: string
+}
+
+export function SelectField({ label, name, error, ...selectProps }: SelectFieldProps) {
+  return (
+    <FormField label={label} htmlFor={name} error={error}>
+      <select
+        id={name}
+        name={name}
+        className="form-input"
+        aria-invalid={!!error}
+        aria-describedby={error && `${name}-error`}
+        {...selectProps}
       />
     </FormField>
   )

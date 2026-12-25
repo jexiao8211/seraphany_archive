@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
 import AuthCard from '../components/AuthCard'
 import { TextField } from '../components/FormField'
@@ -8,6 +7,7 @@ import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
 import { useReturnPath } from '../hooks/useReturnPath'
 import { useSingleMutation } from '../hooks/useSingleMutation'
+import { onSubmit } from '../utils/forms'
 
 export default function LoginPage() {
   const { user, login } = useAuth()
@@ -19,15 +19,10 @@ export default function LoginPage() {
 
   if (user) return <Navigate to={returnPath} replace />
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    logIn.mutate()
-  }
-
   return (
     <AuthCard title="Log in">
       <FormError error={logIn.error} fallback="Could not log in. Please try again." />
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={onSubmit(() => logIn.mutate())}>
         <TextField
           label="Email"
           name="email"

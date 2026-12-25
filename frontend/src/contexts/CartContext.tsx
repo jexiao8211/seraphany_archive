@@ -7,8 +7,6 @@ const STORAGE_KEY = 'seraphany_cart'
 interface CartContextType {
   items: CartItem[]
   itemCount: number
-  /** Item prices as they were when added. Checkout uses the current ones, from useQuote. */
-  total: number
   addItem: (item: Omit<CartItem, 'quantity'>) => void
   removeItem: (id: number) => void
   /** Setting a quantity below 1 removes the item. */
@@ -77,7 +75,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const value = {
     items,
     itemCount: items.reduce((count, item) => count + item.quantity, 0),
-    total: items.reduce((sum, item) => sum + item.price * item.quantity, 0),
     addItem,
     removeItem,
     updateQuantity,

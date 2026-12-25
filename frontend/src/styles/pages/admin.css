@@ -12,23 +12,6 @@
   margin-bottom: var(--spacing-lg);
 }
 
-.admin-tab {
-  padding: var(--spacing-xs) 0;
-  border-bottom: 2px solid transparent;
-  color: var(--color-text-muted);
-  transition: color var(--transition);
-}
-
-.admin-tab:hover,
-.admin-tab[aria-current] {
-  color: var(--color-text-primary);
-}
-
-.admin-tab[aria-current] {
-  border-bottom-color: var(--color-primary);
-  font-weight: 600;
-}
-
 .admin-controls {
   display: flex;
   gap: var(--spacing-md);
@@ -46,10 +29,6 @@
 
 .admin-list {
   transition: opacity var(--transition);
-}
-
-.admin-list:focus {
-  outline: none;
 }
 
 .admin-list[aria-busy='true'] {
@@ -191,7 +170,6 @@
 .admin-messages {
   display: grid;
   gap: var(--spacing-lg);
-  list-style: none;
 }
 
 .admin-messages p {

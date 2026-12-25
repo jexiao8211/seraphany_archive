@@ -1,6 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AxiosError, AxiosHeaders } from 'axios'
 import { Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import OrderPage from '../pages/admin/OrderPage'
@@ -8,7 +7,7 @@ import OrdersPage from '../pages/admin/OrdersPage'
 import PackingSlipPage from '../pages/admin/PackingSlipPage'
 import * as api from '../services/api'
 import type { AdminOrder } from '../types'
-import { makeOrder, makePage, renderApp } from './helpers'
+import { address, makeOrder, makePage, refusal, renderApp } from './helpers'
 
 vi.mock('../services/api')
 
@@ -23,12 +22,6 @@ const makeAdminOrder = (overrides: Partial<AdminOrder> = {}): AdminOrder => ({
   refunds: [],
   ...overrides,
 })
-
-const refusal = (detail: string) => {
-  const config = { headers: new AxiosHeaders() }
-  const response = { status: 409, statusText: '', data: { detail }, headers: {}, config }
-  return new AxiosError('', '', config, null, response)
-}
 
 function renderOrder(order: AdminOrder, page = <OrderPage />) {
   vi.mocked(api.getAdminOrder).mockResolvedValue(order)
@@ -128,18 +121,8 @@ it('asks for word that a payment made outside the website was paid back', async 
 })
 
 it('prints a packing slip without prices', async () => {
-  const address = {
-    full_name: 'Jane Doe',
-    street: '1 Main St',
-    street2: '',
-    city: 'Portland',
-    state: 'OR',
-    zip_code: '97201',
-    country: 'US',
-    phone: '',
-  }
   renderOrder(makeAdminOrder({ shipping_address: address }), <PackingSlipPage />)
   expect(await screen.findByText('Silk Dress')).toBeInTheDocument()
-  expect(screen.getByText('Portland, OR 97201')).toBeInTheDocument()
+  expect(screen.getByText('New York, NY 10001')).toBeInTheDocument()
   expect(screen.queryByText(/\$/)).not.toBeInTheDocument()
 })

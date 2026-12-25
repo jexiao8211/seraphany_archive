@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthCard from '../components/AuthCard'
 import { FormError } from '../components/FormMessage'
@@ -9,6 +8,7 @@ import { useToast } from '../contexts/ToastContext'
 import { useLinkToken } from '../hooks/useLinkToken'
 import { useSingleMutation } from '../hooks/useSingleMutation'
 import { resetPassword } from '../services/api'
+import { onSubmit } from '../utils/forms'
 
 export default function ResetPasswordPage() {
   const { user, logout } = useAuth()
@@ -29,11 +29,6 @@ export default function ResetPasswordPage() {
     },
   })
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    reset.mutate()
-  }
-
   return (
     <AuthCard title="Choose a new password">
       {token ? (
@@ -42,7 +37,7 @@ export default function ResetPasswordPage() {
             error={reset.error}
             fallback="Could not change your password. Please try again."
           />
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={onSubmit(() => reset.mutate())}>
             <PasswordField
               label="New password"
               name="password"

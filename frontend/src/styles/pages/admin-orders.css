@@ -9,11 +9,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Takes the focus after each action, so that a screen reader says what the order is now. */
-.admin-next-step:focus {
-  outline: none;
-}
-
 .admin-order-layout .admin-more {
   margin-top: var(--spacing-lg);
 }

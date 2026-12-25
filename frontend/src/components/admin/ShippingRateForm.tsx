@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent } from 'react'
 import type { ShippingRate, ShippingRateData } from '../../types'
 import { TextField } from '../FormField'
 import CountryPicker from './CountryPicker'
 import { focusFirst, isPrice, isWholeNumber, readForm, toNumberOrNull } from './fields'
+import type { RateFormProps } from './RateSection'
 
 const MAX_DAYS = 365
 
@@ -34,13 +35,11 @@ function validate(read: (name: string) => string, countries: string[] | null): E
   return errors
 }
 
-interface ShippingRateFormProps {
-  rate?: ShippingRate
-  onSave: (data: ShippingRateData) => void
-  children: ReactNode
-}
-
-export default function ShippingRateForm({ rate, onSave, children }: ShippingRateFormProps) {
+export default function ShippingRateForm({
+  rate,
+  onSave,
+  children,
+}: RateFormProps<ShippingRate, ShippingRateData>) {
   const [picked, setPicked] = useState(rate?.countries ?? [])
   const [isEverywhere, setIsEverywhere] = useState(picked.length === 0)
   const [errors, setErrors] = useState<Errors>({})

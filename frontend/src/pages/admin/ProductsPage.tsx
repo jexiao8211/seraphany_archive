@@ -37,7 +37,6 @@ export default function ProductsPage() {
     queryKey: queryKeys.admin.products(filters),
     queryFn: () => getAdminProducts(filters),
     placeholderData: keepPreviousData,
-    staleTime: 0,
   })
 
   // The usual categories, plus any other that is in use.

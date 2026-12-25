@@ -1,8 +1,4 @@
 /* What is in an order and what it costs. Used by the cart, checkout and order pages. */
-.item-list {
-  list-style: none;
-}
-
 .item-list-row {
   display: flex;
   align-items: center;

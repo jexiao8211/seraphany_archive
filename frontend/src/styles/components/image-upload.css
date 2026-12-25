@@ -1,14 +1,8 @@
-.image-upload {
-  min-width: 0;
-  border: none;
-}
-
 .image-preview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 0.75rem;
   margin: 0.75rem 0 var(--spacing-md);
-  list-style: none;
 }
 
 .image-preview {
@@ -62,7 +56,6 @@
 
 .upload-problems {
   margin-top: var(--spacing-md);
-  list-style: none;
 }
 
 .upload-area {

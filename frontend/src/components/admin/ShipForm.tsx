@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useShopConfig } from '../../hooks/useShopConfig'
 import type { Order, Shipment } from '../../types'
-import { FormField, TextField } from '../FormField'
+import { SelectField, TextField } from '../FormField'
 import Loading from '../Loading'
 import { readForm } from './fields'
 
@@ -47,20 +47,18 @@ function Fields({
   return (
     <form onSubmit={handleSubmit}>
       <div className="form-row">
-        <FormField label="Carrier" htmlFor="carrier">
-          <select
-            id="carrier"
-            value={carrier}
-            onChange={(event) => setCarrier(event.target.value)}
-            className="form-input"
-          >
-            <option value="">None</option>
-            {carriers.map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-            <option value={OTHER}>Other</option>
-          </select>
-        </FormField>
+        <SelectField
+          label="Carrier"
+          name="carrier"
+          value={carrier}
+          onChange={(event) => setCarrier(event.target.value)}
+        >
+          <option value="">None</option>
+          {carriers.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+          <option value={OTHER}>Other</option>
+        </SelectField>
         <TextField
           label="Tracking number"
           name="tracking_number"

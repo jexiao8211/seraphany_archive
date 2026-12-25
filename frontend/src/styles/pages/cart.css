@@ -10,14 +10,15 @@
   font-weight: 700;
 }
 
+/* Shows keyboard users where they are after an item is removed. */
+.cart-title:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
 .cart-layout {
   display: grid;
   align-items: start;
   gap: var(--spacing-xl);
-}
-
-.cart-items {
-  list-style: none;
 }
 
 .cart-items,
@@ -80,11 +81,6 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-border);
   transition: background-color var(--transition);
-}
-
-.cart-item-quantity-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .cart-item-quantity-btn:hover:not(:disabled) {

@@ -1,7 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AxiosError } from 'axios'
-import type { AxiosResponse } from 'axios'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProtectedRoute from '../components/ProtectedRoute'
@@ -12,12 +10,9 @@ import LoginPage from '../pages/LoginPage'
 import RegisterPage from '../pages/RegisterPage'
 import ResetPasswordPage from '../pages/ResetPasswordPage'
 import * as api from '../services/api'
-import { customer, renderApp } from './helpers'
+import { customer, refusal, renderApp } from './helpers'
 
 vi.mock('../services/api')
-
-const refusal = (detail: string, status = 400) =>
-  new AxiosError('x', '', undefined, null, { status, data: { detail } } as AxiosResponse)
 
 /** What the browser and the login look like from outside the page. */
 function Outside() {

@@ -102,7 +102,12 @@ export default function CartPage() {
       </ul>
 
       <section className="cart-summary" aria-label="Order summary">
-        <OrderSummary subtotal={subtotal} shipping={null} tax={null} total={subtotal} />
+        <OrderSummary
+          subtotal={subtotal}
+          shipping_amount={null}
+          tax_amount={null}
+          total_amount={subtotal}
+        />
         {error && (
           <p role="status">
             {getErrorMessage(error, 'We could not check the latest prices.')}{' '}
