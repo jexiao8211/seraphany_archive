@@ -22,7 +22,7 @@ MESSAGE = {
 
 def test_a_message_reaches_the_shop(client, db, admin, monkeypatch):
     monkeypatch.setattr(settings, "shop_email", "shop@example.com")
-    assert client.post("/contact", json=MESSAGE).status_code == 201
+    assert client.post("/contact", json=MESSAGE).status_code == 204
 
     [message] = client.get("/admin/messages", headers=admin).json()["items"]
     assert message.items() >= (MESSAGE | {"is_done": False}).items()
@@ -34,7 +34,7 @@ def test_a_message_reaches_the_shop(client, db, admin, monkeypatch):
 
 def test_a_message_is_kept_when_the_shop_has_no_email(client, db):
     body = {key: MESSAGE[key] for key in ("name", "email", "message")}
-    assert client.post("/contact", json=body).status_code == 201
+    assert client.post("/contact", json=body).status_code == 204
     message = db.query(ContactMessage).one()
     assert (message.topic, message.preferred_date) == ("general", None)
     assert db.query(Email).count() == 0
@@ -48,7 +48,7 @@ def test_a_name_cannot_add_mail_headers(client, db, monkeypatch):
 
 @pytest.mark.parametrize("topic", ["general", "rental", "appointment"])
 def test_topics(client, db, topic):
-    assert client.post("/contact", json=MESSAGE | {"topic": topic}).status_code == 201
+    assert client.post("/contact", json=MESSAGE | {"topic": topic}).status_code == 204
     message = db.query(ContactMessage).one()
     assert (message.topic, message.preferred_date) == (topic, date(2030, 5, 6))
 
@@ -78,7 +78,7 @@ def test_the_public_forms_are_limited(client, db, path, table):
     def send(number: int) -> int:
         return client.post(path, json=MESSAGE | {"email": f"eve{number}@example.com"}).status_code
 
-    assert [send(number) for number in range(11)] == [201] * 10 + [429]
+    assert [send(number) for number in range(11)] == [204] * 10 + [429]
     assert db.query(table).count() == 10
 
 
@@ -140,7 +140,7 @@ def test_subscribing_twice_and_leaving(client, subscribers):
         client.post("/newsletter", json={"email": email})
         for email in ("Eve@example.com", "eve@Example.com")
     )
-    assert first.status_code == again.status_code == 201 and first.json() == again.json()
+    assert first.status_code == again.status_code == 204 and first.content == again.content
     client.post("/newsletter", json={"email": "bob@example.com"})
     rows = subscribers()
     assert [row["email"] for row in rows] == ["eve@example.com", "bob@example.com"]
@@ -149,7 +149,7 @@ def test_subscribing_twice_and_leaving(client, subscribers):
     page, token = rows[0]["unsubscribe_link"].split("#")
     assert page == f"{settings.site_url}/unsubscribe"
     for _ in range(2):  # a second click does no harm
-        assert client.post("/newsletter/unsubscribe", json={"token": token}).status_code == 200
+        assert client.post("/newsletter/unsubscribe", json={"token": token}).status_code == 204
     assert [row["email"] for row in subscribers()] == ["bob@example.com"]
 
     client.post("/newsletter", json={"email": "eve@example.com"})
@@ -171,5 +171,5 @@ def test_null_characters_never_reach_the_database(client):
 
 @pytest.mark.parametrize("sign", ["=", "+", "-"])
 def test_a_spreadsheet_does_not_run_an_address_as_a_formula(client, subscribers, sign):
-    assert client.post("/newsletter", json={"email": f"{sign}1+1@example.com"}).status_code == 201
+    assert client.post("/newsletter", json={"email": f"{sign}1+1@example.com"}).status_code == 204
     assert subscribers()[0]["email"] == f"'{sign}1+1@example.com"

@@ -1,21 +1,26 @@
 """Product listing and admin product management."""
 
-from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel
 from sqlalchemy import select
 
-from ..dependencies import DbSession, Limit, Page, RecordId, fetch_page, get_admin_user, get_or_404
+from ..dependencies import (
+    DbSession,
+    Limit,
+    Page,
+    RecordId,
+    SearchText,
+    fetch_page,
+    get_admin_user,
+    get_or_404,
+)
 from ..models import Product
-from ..schemas import ListPage, ProductCreate, ProductResponse, ProductUpdate
+from ..schemas import Fee, ListPage, ProductCreate, ProductResponse, ProductUpdate
 
 router = APIRouter(tags=["Products"])
-admin_only = [Depends(get_admin_user)]
-
-Sort = Literal["newest", "price_asc", "price_desc"]
-SearchText = Annotated[str | None, Query(max_length=200, pattern=r"^[^\x00]*$")]
-PriceLimit = Annotated[Decimal | None, Query(ge=0, max_digits=10, decimal_places=2)]
+admin = APIRouter(dependencies=[Depends(get_admin_user)])
 
 # The id settles ties, so that no product is on two pages or on none.
 SORT_ORDERS = {
@@ -25,70 +30,47 @@ SORT_ORDERS = {
 }
 
 
-def _list(
-    db: DbSession,
-    page: int,
-    limit: int,
-    *,
-    is_available: bool,
-    category: str | None,
-    search: str | None,
-    min_price: Decimal | None = None,
-    max_price: Decimal | None = None,
-    in_stock: bool = False,
-    sort: Sort = "newest",
-) -> dict[str, Any]:
+class ProductFilters(BaseModel):
+    page: Page = 1
+    limit: Limit = 24
+    category: SearchText = ""
+    search: SearchText = ""
+    min_price: Fee | None = None
+    max_price: Fee | None = None
+    in_stock: bool = False
+    sort: Literal["newest", "price_asc", "price_desc"] = "newest"
+
+
+class AdminProductFilters(ProductFilters):
+    removed: bool = False
+
+
+def _list(db: DbSession, filters: ProductFilters, *, is_available: bool) -> dict[str, Any]:
     query = select(Product).where(Product.is_available == is_available)
-    if category:
-        query = query.where(Product.category == category)
-    if search and search.strip():
-        query = query.where(Product.name.icontains(search.strip(), autoescape=True))
-    if min_price is not None:
-        query = query.where(Product.price >= min_price)
-    if max_price is not None:
-        query = query.where(Product.price <= max_price)
-    if in_stock:
+    if filters.category:
+        query = query.where(Product.category == filters.category)
+    if filters.search:
+        query = query.where(Product.name.icontains(filters.search, autoescape=True))
+    if filters.min_price is not None:
+        query = query.where(Product.price >= filters.min_price)
+    if filters.max_price is not None:
+        query = query.where(Product.price <= filters.max_price)
+    if filters.in_stock:
         query = query.where(Product.stock > 0)
 
-    return fetch_page(db, query.order_by(*SORT_ORDERS[sort]), page, limit)
+    return fetch_page(db, query.order_by(*SORT_ORDERS[filters.sort]), filters.page, filters.limit)
 
 
 @router.get("/products", response_model=ListPage[ProductResponse])
-def list_products(
-    db: DbSession,
-    page: Page = 1,
-    limit: Limit = 24,
-    category: SearchText = None,
-    search: SearchText = None,
-    min_price: PriceLimit = None,
-    max_price: PriceLimit = None,
-    in_stock: bool = False,
-    sort: Sort = "newest",
-) -> dict[str, Any]:
-    return _list(
-        db,
-        page,
-        limit,
-        is_available=True,
-        category=category,
-        search=search,
-        min_price=min_price,
-        max_price=max_price,
-        in_stock=in_stock,
-        sort=sort,
-    )
+def list_products(db: DbSession, filters: Annotated[ProductFilters, Query()]) -> dict[str, Any]:
+    return _list(db, filters, is_available=True)
 
 
-@router.get("/admin/products", response_model=ListPage[ProductResponse], dependencies=admin_only)
+@admin.get("/admin/products", response_model=ListPage[ProductResponse])
 def list_products_for_admin(
-    db: DbSession,
-    page: Page = 1,
-    limit: Limit = 24,
-    category: SearchText = None,
-    search: SearchText = None,
-    removed: bool = False,
+    db: DbSession, filters: Annotated[AdminProductFilters, Query()]
 ) -> dict[str, Any]:
-    return _list(db, page, limit, is_available=not removed, category=category, search=search)
+    return _list(db, filters, is_available=not filters.removed)
 
 
 @router.get("/products/categories")
@@ -109,12 +91,7 @@ def get_product(product_id: RecordId, db: DbSession) -> Product:
     return get_or_404(db, Product, product_id)
 
 
-@router.post(
-    "/products",
-    response_model=ProductResponse,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=admin_only,
-)
+@admin.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 def create_product(body: ProductCreate, db: DbSession) -> Product:
     product = Product(**body.model_dump())
     db.add(product)
@@ -122,7 +99,7 @@ def create_product(body: ProductCreate, db: DbSession) -> Product:
     return product
 
 
-@router.put("/products/{product_id}", response_model=ProductResponse, dependencies=admin_only)
+@admin.put("/products/{product_id}", response_model=ProductResponse)
 def update_product(product_id: RecordId, body: ProductUpdate, db: DbSession) -> Product:
     """Change the fields that are sent. Send stock only to change it: sales change it too."""
     product = get_or_404(db, Product, product_id)
@@ -132,10 +109,13 @@ def update_product(product_id: RecordId, body: ProductUpdate, db: DbSession) -> 
     return product
 
 
-@router.delete("/products/{product_id}", response_model=ProductResponse, dependencies=admin_only)
+@admin.delete("/products/{product_id}", response_model=ProductResponse)
 def delete_product(product_id: RecordId, db: DbSession) -> Product:
     """Take a product out of the shop. The row stays because past orders refer to it."""
     product = get_or_404(db, Product, product_id)
     product.is_available = False
     db.commit()
     return product
+
+
+router.include_router(admin)

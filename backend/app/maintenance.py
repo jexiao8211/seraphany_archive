@@ -38,24 +38,17 @@ def delete_old_records(db: Session) -> None:
 
 def run_once(sessions: sessionmaker[Session] = SessionLocal, *, hourly: bool = True) -> None:
     """Do everything that is due. One job failing doesn't stop the others."""
-
-    def with_session(job: Callable[[Session], object]) -> None:
-        with sessions() as db:
-            job(db)
-
-    jobs: list[Callable[[], object]] = [
-        lambda: with_session(ordering.release_expired),
-        lambda: with_session(ordering.send_refunds),
-        lambda: emails.send_queued(sessions),
+    jobs: list[Callable[[Session], object]] = [
+        ordering.release_expired,
+        ordering.send_refunds,
+        emails.send_queued,
     ]
     if hourly:
-        jobs += [
-            lambda: with_session(delete_old_records),
-            lambda: with_session(storage.delete_unused_images),
-        ]
+        jobs += [delete_old_records, storage.delete_unused_images]
     for job in jobs:
         try:
-            job()
+            with sessions() as db:
+                job(db)
         except Exception:
             log.exception("A maintenance job failed")
 

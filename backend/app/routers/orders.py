@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import ordering, pricing
 from ..dependencies import CurrentUser, DbSession, Limit, Page, RecordId, fetch_page, get_or_404
-from ..models import Order, OrderItem, Product, User
+from ..models import Order, Product, User
 from ..ratelimit import client_ip
 from ..ratelimit import limit as rate_limit
 from ..schemas import (
@@ -53,7 +53,6 @@ def get_quote(body: QuoteRequest, db: DbSession) -> QuoteResponse:
                 image=next(iter(product.images or []), None) if product else None,
                 quantity=quantity,
                 available=available,
-                line_total=float(price * quantity),
             )
         )
 
@@ -97,7 +96,7 @@ def list_my_orders(
     mine = (
         select(Order)
         .where(Order.user_id == user.id)
-        .options(selectinload(Order.items).selectinload(OrderItem.product))
+        .options(selectinload(Order.items))
         .order_by(Order.created_at.desc(), Order.id.desc())
     )
     return fetch_page(db, mine, page, limit)

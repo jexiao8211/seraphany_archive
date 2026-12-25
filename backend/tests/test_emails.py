@@ -92,7 +92,11 @@ def queue(db):
 
 @pytest.fixture
 def send(session_factory):
-    return lambda: emails.send_queued(session_factory)
+    def _send() -> int:
+        with session_factory() as db:
+            return emails.send_queued(db)
+
+    return _send
 
 
 @pytest.fixture
@@ -274,7 +278,7 @@ def test_without_a_mail_server_mails_are_only_kept(
 )
 def test_a_name_cannot_add_headers_or_receivers(client, server, send, name):
     body = {"name": name, "email": "eve@example.com", "message": "Hi"}
-    assert client.post("/contact", json=body).status_code == 201
+    assert client.post("/contact", json=body).status_code == 204
     send()
     (mail,) = server.mails
     assert (mail["To"], mail["Reply-To"]) == ("owner@example.com", "eve@example.com")
@@ -336,5 +340,5 @@ def test_no_change_when_its_mail_cannot_be_queued(monkeypatch, client, db, serve
 def test_shop_without_an_address_still_takes_messages(monkeypatch, client, db, server, saved):
     monkeypatch.setattr(settings, "shop_email", None)
     body = {"name": "Ann", "email": "ann@example.com", "message": "Hi"}
-    assert client.post("/contact", json=body).status_code == 201
+    assert client.post("/contact", json=body).status_code == 204
     assert db.query(ContactMessage).count() == 1 and saved() == []

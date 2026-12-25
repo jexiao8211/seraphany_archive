@@ -30,6 +30,8 @@ def rows(engine, query: str) -> list[tuple]:
 
 def test_old_rows_survive_going_up_and_down(old_shop):
     alembic(old_shop.url_text, "upgrade", BEFORE)
+    indexes = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'old_shop' ORDER BY indexname"
+    old_indexes = rows(old_shop, indexes)
     with old_shop.begin() as db:
         db.execute(
             text(
@@ -94,6 +96,7 @@ def test_old_rows_survive_going_up_and_down(old_shop):
         "orders",
         "order_items",
     }
+    assert rows(old_shop, indexes) == old_indexes
 
     alembic(old_shop.url_text, "upgrade", AFTER)
     assert rows(old_shop, new_columns)[0][:6] == (2, "PENDING", 120, 0, 0, 120)

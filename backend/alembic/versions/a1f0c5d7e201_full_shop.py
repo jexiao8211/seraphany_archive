@@ -28,6 +28,10 @@ def upgrade() -> None:
         """
     )
     op.create_index("ix_users_email_lower", "users", [sa.text("lower(email)")], unique=True)
+    # The new index and the primary keys already do what these did.
+    op.drop_index("ix_users_email", table_name="users")
+    for table in ("users", "products", "orders", "order_items"):
+        op.drop_index(f"ix_{table}_id", table_name=table)
 
     op.create_table(
         "login_sessions",
@@ -53,7 +57,6 @@ def upgrade() -> None:
         sa.Column("count", sa.Integer, nullable=False),
         sa.Column("expires_at", TIME, nullable=False),
     )
-    op.create_index("ix_rate_limits_expires_at", "rate_limits", ["expires_at"])
 
     # Every existing product counts as one of a kind until an admin says otherwise.
     op.add_column("products", sa.Column("stock", sa.Integer, nullable=False, server_default="1"))
@@ -209,4 +212,7 @@ def downgrade() -> None:
         op.drop_column("orders", column)
     op.drop_constraint("ck_products_stock", "products")
     op.drop_column("products", "stock")
+    for table in ("users", "products", "orders", "order_items"):
+        op.create_index(f"ix_{table}_id", table, ["id"])
+    op.create_index("ix_users_email", "users", ["email"], unique=True)
     op.drop_index("ix_users_email_lower", table_name="users")

@@ -10,13 +10,14 @@ from .auth import SESSION_LIFETIME, find_session, renew_session
 from .config import settings
 from .database import get_db
 from .models import Base, User
-from .schemas import MAX_INT
+from .schemas import MAX_INT, text
 
 SESSION_COOKIE = "session"
 
 DbSession = Annotated[Session, Depends(get_db)]
 Page = Annotated[int, Query(ge=1, le=1_000_000)]
 Limit = Annotated[int, Query(ge=1, le=100)]
+SearchText = Annotated[str, text(200, min_length=0)]
 RecordId = Annotated[int, Path(ge=1, le=MAX_INT)]
 Record = TypeVar("Record", bound=Base)
 

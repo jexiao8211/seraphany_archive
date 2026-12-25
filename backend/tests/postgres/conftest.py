@@ -206,15 +206,6 @@ def buy(send):
 
 
 @pytest.fixture
-def stock(session_factory):
-    def _stock(product_id: int) -> int:
-        with session_factory() as db:
-            return db.get(Product, product_id).stock
-
-    return _stock
-
-
-@pytest.fixture
 def subjects(session_factory):
     """The subjects of all mails so far, sorted."""
 

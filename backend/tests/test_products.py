@@ -161,7 +161,6 @@ def test_update_changes_only_the_fields_sent(client, admin, make_product, change
     url = f"/products/{make_product(stock=4)}"
     before = client.get(url).json()
     after = client.put(url, json=change, headers=admin).json()
-    before.pop("updated_at"), after.pop("updated_at")
     assert after == before | change
 
 

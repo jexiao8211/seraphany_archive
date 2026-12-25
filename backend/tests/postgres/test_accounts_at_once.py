@@ -54,7 +54,7 @@ def test_a_reset_link_works_once(send, register, meanwhile, db):
         lambda: send("/auth/reset-password", json={"token": token, "password": "no-mine-now"}),
         before="UPDATE users",
     )
-    assert codes(race) == [200, 400]
+    assert codes(race) == [204, 400]
     assert db.query(PasswordReset).count() == 0
     account = {"email": "alice@example.com", "password": "mine-now"}
     assert send("/auth/login", json=account).status_code == 200
@@ -71,7 +71,7 @@ def test_a_new_password_also_stops_a_login_that_is_under_way(send, register, mea
         lambda: send("/auth/change-password", owner, json=change),
         before="INSERT INTO login_sessions",
     )
-    assert race.second.status_code == 200
+    assert race.second.status_code == 204
     if race.first.status_code == 200:
         intruder = cookie(race.first)
         assert send("/auth/me", intruder, method="GET").status_code == 401
@@ -117,7 +117,7 @@ def test_signing_up_twice_for_the_newsletter(send, meanwhile, db):
         lambda: send("/newsletter", json={"email": "Alice@example.com"}),
         after="INSERT INTO newsletter_subscribers",
     )
-    assert codes(race) == [201, 201]
+    assert codes(race) == [204, 204]
     assert db.query(NewsletterSubscriber).count() == 1
 
 

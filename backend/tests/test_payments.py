@@ -16,7 +16,7 @@ from pydantic import SecretStr
 
 from app import maintenance
 from app.config import settings
-from app.models import Email, Order, PaymentEvent, Product, Refund, ShippingRate, TaxRate, utcnow
+from app.models import Order, PaymentEvent, Product, Refund, ShippingRate, TaxRate, utcnow
 from app.payments import to_cents
 
 SECRET = "whsec_test"
@@ -243,15 +243,6 @@ def look(client, admin):
 
 
 @pytest.fixture
-def stock(session_factory):
-    def _stock(product_id: int) -> int:
-        with session_factory() as db:
-            return db.get(Product, product_id).stock
-
-    return _stock
-
-
-@pytest.fixture
 def do(client, customer):
     """do(order_id, "cancel") presses that button as the customer."""
 
@@ -259,15 +250,6 @@ def do(client, customer):
         return client.post(f"/orders/{order_id}/{action}", headers=customer)
 
     return _do
-
-
-@pytest.fixture
-def mails(session_factory):
-    def _mails() -> list[tuple[str, str]]:
-        with session_factory() as db:
-            return [(mail.recipient, mail.subject) for mail in db.query(Email).order_by(Email.id)]
-
-    return _mails
 
 
 @pytest.fixture

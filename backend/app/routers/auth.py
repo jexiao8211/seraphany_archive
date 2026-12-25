@@ -20,7 +20,6 @@ from ..models import User
 from ..ratelimit import client_ip, limit
 from ..schemas import (
     ForgotPassword,
-    MessageResponse,
     PasswordChange,
     ProfileUpdate,
     ResetPassword,
@@ -36,13 +35,10 @@ router = APIRouter(prefix="/auth", tags=["Accounts"])
 def register(body: UserCreate, request: Request, response: Response, db: DbSession) -> User:
     """Create an account and log in to it."""
     limit(db, "register", client_ip(request), tries=10, minutes=60)
-    email_taken = HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
-    if find_user_by_email(db, body.email):
-        raise email_taken
     try:
         user = create_user(db, **body.model_dump())
-    except IntegrityError:  # someone registered the same address a moment ago
-        raise email_taken from None
+    except IntegrityError:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered") from None
     set_session_cookie(response, create_session(db, user))
     return user
 
@@ -60,12 +56,11 @@ def login(body: UserLogin, request: Request, response: Response, db: DbSession) 
     return user
 
 
-@router.post("/logout")
-def logout(request: Request, response: Response, db: DbSession) -> MessageResponse:
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, response: Response, db: DbSession) -> None:
     if token := request.cookies.get(SESSION_COOKIE):
         end_session(db, token)
     response.delete_cookie(SESSION_COOKIE)
-    return MessageResponse(message="Logged out")
 
 
 @router.get("/me", response_model=UserResponse)
@@ -80,31 +75,29 @@ def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> User:
     return user
 
 
-@router.post("/change-password")
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 def change_password(
     body: PasswordChange, user: CurrentUser, response: Response, db: DbSession
-) -> MessageResponse:
+) -> None:
     limit(db, "change-password", str(user.id), tries=10, minutes=15)
     if not verify_password(user, body.current_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Your current password is wrong")
     set_password(db, user, body.new_password)
     set_session_cookie(response, create_session(db, user))  # this browser stays logged in
-    return MessageResponse(message="Password changed")
 
 
-@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
-def forgot_password(body: ForgotPassword, request: Request, db: DbSession) -> MessageResponse:
+@router.post("/forgot-password", status_code=status.HTTP_204_NO_CONTENT)
+def forgot_password(body: ForgotPassword, request: Request, db: DbSession) -> None:
     """Always gives the same answer, so it can't be used to find out who has an account."""
     limit(db, "forgot-ip", client_ip(request), tries=10, minutes=60)
     limit(db, "forgot-email", body.email.lower(), tries=5, minutes=60)
     if user := find_user_by_email(db, body.email):
         emails.queue_password_reset(db, user, create_password_reset(db, user))
         db.commit()
-    return MessageResponse(message="If that address has an account, a reset link is on its way.")
 
 
-@router.post("/reset-password")
-def reset_password(body: ResetPassword, request: Request, db: DbSession) -> MessageResponse:
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(body: ResetPassword, request: Request, db: DbSession) -> None:
     limit(db, "reset", client_ip(request), tries=20, minutes=60)
     user = use_password_reset(db, body.token)
     if user is None:
@@ -113,4 +106,3 @@ def reset_password(body: ResetPassword, request: Request, db: DbSession) -> Mess
             status.HTTP_400_BAD_REQUEST, "This link has expired or was already used"
         )
     set_password(db, user, body.password)
-    return MessageResponse(message="Password changed. You can log in now.")

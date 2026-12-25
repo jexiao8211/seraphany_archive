@@ -8,11 +8,10 @@ from passlib.context import CryptContext
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from .config import settings
 from .models import LoginSession, PasswordReset, User, utcnow
 
 RESET_LIFETIME = timedelta(hours=1)
-SESSION_LIFETIME = timedelta(days=settings.session_days)
+SESSION_LIFETIME = timedelta(days=30)
 _passwords = CryptContext(schemes=["pbkdf2_sha256"])
 
 

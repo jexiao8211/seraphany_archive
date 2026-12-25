@@ -1,6 +1,6 @@
 """Payment providers: Stripe, and a free pretend one for development.
 
-Nothing here touches the database. orders.py decides what a payment means for an order.
+Nothing here touches the database. ordering.py decides what a payment means for an order.
 """
 
 from dataclasses import dataclass, replace
@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from stripe.params.checkout import SessionCreateParams, SessionCreateParamsLineItem
 
 CURRENCY = "usd"
-# Stripe's shortest allowed time is 30 minutes. One more covers a slow request.
 MIN_TOTAL = Decimal("0.50")  # Stripe takes no smaller card payment in dollars
+# Stripe's shortest allowed time is 30 minutes. One more covers a slow request.
 PAYMENT_WINDOW = timedelta(minutes=31)
 
 SessionState = Literal["open", "complete", "expired"]

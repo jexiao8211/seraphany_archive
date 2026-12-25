@@ -107,8 +107,8 @@ class TimestampMixin:
 class User(TimestampMixin, Base):
     __tablename__ = "users"
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    email: Mapped[str] = mapped_column(String, unique=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str]
     first_name: Mapped[str]
     last_name: Mapped[str]
     password: Mapped[str]  # hashed, see auth.hash_password
@@ -132,7 +132,7 @@ class LoginSession(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
-    user: Mapped[User] = relationship()
+    user: Mapped[User] = relationship(lazy="joined", innerjoin=True)
 
 
 class PasswordReset(Base):
@@ -150,7 +150,7 @@ class RateLimit(Base):
 
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     count: Mapped[int]
-    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, index=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 # ---- Catalogue ----
@@ -160,7 +160,7 @@ class Product(TimestampMixin, Base):
     __tablename__ = "products"
     __table_args__ = (CheckConstraint("stock >= 0", name="ck_products_stock"),)
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
     description: Mapped[str] = mapped_column(Text)
     price: Mapped[Decimal] = mapped_column(Money)
@@ -216,7 +216,7 @@ class Order(TimestampMixin, Base):
         Index("ix_orders_status", "status"),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     # Made by the checkout page. Sending the same one again returns the same order.
     checkout_key: Mapped[str | None] = mapped_column(String(36), unique=True)
@@ -250,6 +250,15 @@ class Order(TimestampMixin, Base):
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id"
     )
+    refunds: Mapped[list["Refund"]] = relationship(viewonly=True, order_by="Refund.id")
+
+    @property
+    def customer_name(self) -> str:
+        return f"{self.user.first_name} {self.user.last_name}"
+
+    @property
+    def customer_email(self) -> str:
+        return self.user.email
 
     @property
     def can_pay(self) -> bool:
@@ -298,7 +307,7 @@ class OrderItem(Base):
         Index("ix_order_items_product_id", "product_id"),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     quantity: Mapped[int]
@@ -307,7 +316,7 @@ class OrderItem(Base):
     product_name: Mapped[str]
 
     order: Mapped[Order] = relationship(back_populates="items")
-    product: Mapped[Product] = relationship()
+    product: Mapped[Product] = relationship(lazy="joined", innerjoin=True)
 
     @property
     def image(self) -> str | None:

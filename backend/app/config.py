@@ -19,8 +19,6 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,  # a startup error must not print the database password
     )
 
-    app_name: str = "Seraphany Archive"
-    app_version: str = "2.0.0"
     # Turns on demo payments, printed emails and the API docs. Never use it in production.
     debug: bool = False
 
@@ -30,7 +28,6 @@ class Settings(BaseSettings):
     # The built website (frontend/dist). Unset in development, where Vite serves it.
     frontend_dir: Path | None = None
 
-    session_days: int = 30
     upload_dir: Path = Path("uploads")
 
     # Payments: without a key, checkout is closed (or uses demo payments when DEBUG is on).

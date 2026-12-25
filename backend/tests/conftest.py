@@ -23,7 +23,7 @@ settings.smtp_host = settings.shop_email = settings.frontend_dir = None
 from app.auth import create_session, create_user
 from app.database import get_db
 from app.main import app
-from app.models import Base, Product, ShippingRate
+from app.models import Base, Email, Product, ShippingRate
 
 
 @pytest.fixture
@@ -101,6 +101,26 @@ def make_product(db):
         return product.id
 
     return _make
+
+
+@pytest.fixture
+def stock(session_factory):
+    def _stock(product_id: int) -> int:
+        with session_factory() as db:
+            return db.get(Product, product_id).stock
+
+    return _stock
+
+
+@pytest.fixture
+def mails(session_factory):
+    """The receiver and subject of every mail so far, oldest first."""
+
+    def _mails() -> list[tuple[str, str]]:
+        with session_factory() as db:
+            return [(mail.recipient, mail.subject) for mail in db.query(Email).order_by(Email.id)]
+
+    return _mails
 
 
 ADDRESS = {

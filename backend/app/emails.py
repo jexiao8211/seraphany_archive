@@ -11,7 +11,7 @@ from datetime import timedelta
 from email.message import EmailMessage
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import ContactMessage, Email, EmailStatus, Order, PaymentStatus, User, utcnow
@@ -72,22 +72,16 @@ def _order_text(order: Order) -> str:
     return "\n".join(lines)
 
 
-def _order_link(order: Order) -> str:
-    return f"{settings.site_url}/orders/{order.id}"
+def _tell_customer(db: Session, order: Order, news: str, text: str, key: str) -> None:
+    link = f"{settings.site_url}/orders/{order.id}"
+    body = f"Hi {order.user.first_name},\n\n{text}\n\nSee your order: {link}"
+    queue(db, order.user.email, f"Order #{order.id} {news}", body, dedupe_key=key)
 
 
 def queue_order_confirmed(db: Session, order: Order) -> None:
-    body = (
-        f"Hi {order.user.first_name},\n\nThank you. We have your payment and are getting your order "
-        f"ready.\n\n{_order_text(order)}\n\nSee your order: {_order_link(order)}"
-    )
-    queue(
-        db,
-        order.user.email,
-        f"Order #{order.id} confirmed",
-        body,
-        dedupe_key=f"confirmed-{order.id}",
-    )
+    thanks = "Thank you. We have your payment and are getting your order ready."
+    text = f"{thanks}\n\n{_order_text(order)}"
+    _tell_customer(db, order, "confirmed", text, f"confirmed-{order.id}")
     queue(
         db,
         settings.shop_email,
@@ -102,17 +96,8 @@ def queue_order_shipped(db: Session, order: Order) -> None:
     if order.tracking_number:
         tracking = f"\n\n{order.carrier or 'Tracking number'}: {order.tracking_number}"
         tracking += f"\n{order.tracking_url}" if order.tracking_url else ""
-    body = (
-        f"Hi {order.user.first_name},\n\nYour order is on its way.{tracking}"
-        f"\n\nSee your order: {_order_link(order)}"
-    )
-    queue(
-        db,
-        order.user.email,
-        f"Order #{order.id} has shipped",
-        body,
-        dedupe_key=f"shipped-{order.id}",
-    )
+    text = f"Your order is on its way.{tracking}"
+    _tell_customer(db, order, "has shipped", text, f"shipped-{order.id}")
 
 
 def queue_order_cancelled(db: Session, order: Order) -> None:
@@ -120,11 +105,7 @@ def queue_order_cancelled(db: Session, order: Order) -> None:
     if order.payment_status in (PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED):
         refund = " You get back what you paid."
         key += "-refund"  # still worth saying if the payment arrived after the first mail
-    body = (
-        f"Hi {order.user.first_name},\n\nOrder #{order.id} is cancelled.{refund}"
-        f"\n\nSee your order: {_order_link(order)}"
-    )
-    queue(db, order.user.email, f"Order #{order.id} cancelled", body, dedupe_key=key)
+    _tell_customer(db, order, "cancelled", f"Order #{order.id} is cancelled.{refund}", key)
 
 
 def queue_refund_failed(db: Session, order: Order, reason: str) -> None:
@@ -201,24 +182,23 @@ def _claim_next(db: Session) -> Email | None:
     return email
 
 
-def send_queued(sessions: sessionmaker[Session]) -> int:
+def send_queued(db: Session) -> int:
     """Send every mail that is due. Returns how many were dealt with."""
     handled = 0
-    with sessions() as db:
-        while email := _claim_next(db):
-            handled += 1
-            if settings.smtp_host is None:
-                email.status = EmailStatus.LOGGED.value
-                if settings.debug:
-                    log.info("Email to %s: %s\n%s", email.recipient, email.subject, email.body)
-            else:
-                try:
-                    _send(email)
-                    email.status = EmailStatus.SENT.value
-                except (OSError, smtplib.SMTPException, ValueError) as error:
-                    log.warning("Email %s not sent: %s", email.id, type(error).__name__)
-                    email.next_attempt_at = utcnow() + timedelta(minutes=2**email.attempts)
-                    if email.attempts >= MAX_ATTEMPTS:
-                        email.status = EmailStatus.FAILED.value
-            db.commit()
+    while email := _claim_next(db):
+        handled += 1
+        if settings.smtp_host is None:
+            email.status = EmailStatus.LOGGED.value
+            if settings.debug:
+                log.info("Email to %s: %s\n%s", email.recipient, email.subject, email.body)
+        else:
+            try:
+                _send(email)
+                email.status = EmailStatus.SENT.value
+            except (OSError, smtplib.SMTPException, ValueError) as error:
+                log.warning("Email %s not sent: %s", email.id, type(error).__name__)
+                email.next_attempt_at = utcnow() + timedelta(minutes=2**email.attempts)
+                if email.attempts >= MAX_ATTEMPTS:
+                    email.status = EmailStatus.FAILED.value
+        db.commit()
     return handled

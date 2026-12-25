@@ -12,7 +12,7 @@ from ..config import settings
 from ..dependencies import CurrentUser, DbSession
 from ..models import Order, PaymentEvent, User
 from ..payments import DemoProvider, get_provider, payment_mode
-from ..schemas import DemoPayment, MessageResponse, OrderResponse
+from ..schemas import DemoPayment, OrderResponse
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
@@ -24,7 +24,7 @@ async def _raw_body(request: Request) -> bytes:
 @router.post("/webhook", include_in_schema=False)
 def receive_webhook(
     request: Request, body: Annotated[bytes, Depends(_raw_body)], db: DbSession
-) -> MessageResponse:
+) -> None:
     """Stripe reports payments and refunds here.
 
     The message only says that something changed. What it now is gets asked again, so messages that
@@ -52,7 +52,7 @@ def receive_webhook(
         db.flush()
     except IntegrityError:
         db.rollback()
-        return MessageResponse(message="Already dealt with")
+        return  # already dealt with
 
     if event.type.startswith("checkout.session."):
         ordering.settle(db, provider.get_session(subject))
@@ -68,7 +68,6 @@ def receive_webhook(
         )
     db.commit()
     ordering.send_refunds(db)
-    return MessageResponse(message="Done")
 
 
 def _demo_order(db: DbSession, session_id: str, user: User) -> Order:

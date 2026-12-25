@@ -20,7 +20,6 @@ from ..schemas import (
     ContactResponse,
     ContactUpdate,
     ListPage,
-    MessageResponse,
     NewsletterSignup,
     Unsubscribe,
 )
@@ -29,14 +28,13 @@ router = APIRouter(tags=["Messages"])
 admin_only = [Depends(get_admin_user)]
 
 
-@router.post("/contact", status_code=status.HTTP_201_CREATED)
-def send_message(body: ContactCreate, request: Request, db: DbSession) -> MessageResponse:
+@router.post("/contact", status_code=status.HTTP_204_NO_CONTENT)
+def send_message(body: ContactCreate, request: Request, db: DbSession) -> None:
     rate_limit(db, "contact", client_ip(request), tries=10, minutes=60)
     message = ContactMessage(**body.model_dump())
     db.add(message)
     emails.queue_contact_message(db, message)
     db.commit()
-    return MessageResponse(message="Thank you. We'll get back to you by email.")
 
 
 @router.get("/admin/messages", response_model=ListPage[ContactResponse], dependencies=admin_only)
@@ -55,8 +53,8 @@ def update_message(message_id: RecordId, body: ContactUpdate, db: DbSession) -> 
     return message
 
 
-@router.post("/newsletter", status_code=status.HTTP_201_CREATED)
-def subscribe(body: NewsletterSignup, request: Request, db: DbSession) -> MessageResponse:
+@router.post("/newsletter", status_code=status.HTTP_204_NO_CONTENT)
+def subscribe(body: NewsletterSignup, request: Request, db: DbSession) -> None:
     """The answer doesn't reveal whether the address was already on the list."""
     rate_limit(db, "newsletter", client_ip(request), tries=10, minutes=60)
     db.add(
@@ -66,16 +64,14 @@ def subscribe(body: NewsletterSignup, request: Request, db: DbSession) -> Messag
         db.commit()
     except IntegrityError:
         db.rollback()
-    return MessageResponse(message="You're on the list. Thank you!")
 
 
-@router.post("/newsletter/unsubscribe")
-def unsubscribe(body: Unsubscribe, db: DbSession) -> MessageResponse:
+@router.post("/newsletter/unsubscribe", status_code=status.HTTP_204_NO_CONTENT)
+def unsubscribe(body: Unsubscribe, db: DbSession) -> None:
     db.execute(
         delete(NewsletterSubscriber).where(NewsletterSubscriber.unsubscribe_token == body.token)
     )
     db.commit()
-    return MessageResponse(message="You won't get any more newsletters.")
 
 
 @router.get("/admin/newsletter.csv", dependencies=admin_only)

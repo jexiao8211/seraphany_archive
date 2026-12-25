@@ -117,10 +117,10 @@ def test_a_failed_login_does_not_say_what_was_wrong(client, jane):
 def test_logging_out_ends_only_this_session(client, jane):
     phone = browser(client, log_in(client))
     response = client.post("/auth/logout", headers=phone)
-    assert response.status_code == 200 and 'session=""' in response.headers["set-cookie"]
+    assert response.status_code == 204 and 'session=""' in response.headers["set-cookie"]
     assert not is_logged_in(client, phone)  # even if someone kept the cookie
     assert is_logged_in(client, jane)
-    assert client.post("/auth/logout").status_code == 200  # nothing to log out of
+    assert client.post("/auth/logout").status_code == 204  # nothing to log out of
 
 
 def test_a_stolen_session_table_is_useless(client, db, jane):
@@ -191,7 +191,7 @@ def ask_for_link(client, db):
     """Ask for a reset link and return the token in the newest mail."""
 
     def _ask(email="jane@example.com") -> str:
-        assert client.post("/auth/forgot-password", json={"email": email}).status_code == 202
+        assert client.post("/auth/forgot-password", json={"email": email}).status_code == 204
         db.expire_all()
         mail = db.query(Email).order_by(Email.id.desc()).first()
         assert mail.recipient == "jane@example.com"
@@ -208,7 +208,7 @@ def reset(client, token, password=NEW_PASSWORD) -> int:
 def test_a_reset_link_works_once(client, jane, ask_for_link):
     token = ask_for_link("JANE@example.com")
     assert reset(client, token, "short") == 422  # does not use up the link
-    assert reset(client, token) == 200
+    assert reset(client, token) == 204
     assert not is_logged_in(client, jane)
     assert log_in(client).status_code == 401
     assert log_in(client, password=NEW_PASSWORD).status_code == 200
@@ -228,7 +228,7 @@ def test_a_reset_link_expires(client, db, jane, ask_for_link):
 
 def test_a_new_password_cancels_every_older_link(client, jane, ask_for_link):
     first, second = ask_for_link(), ask_for_link()
-    assert reset(client, second) == 200
+    assert reset(client, second) == 204
     assert reset(client, first) == 400
 
 
@@ -237,7 +237,7 @@ def test_asking_for_a_link_does_not_reveal_who_has_an_account(client, db, jane):
         client.post("/auth/forgot-password", json={"email": email})
         for email in ("jane@example.com", "who@example.com")
     )
-    assert (known.status_code, known.json()) == (unknown.status_code, unknown.json())
+    assert (known.status_code, known.content) == (unknown.status_code, unknown.content)
     assert [mail.recipient for mail in db.query(Email)] == ["jane@example.com"]
 
 

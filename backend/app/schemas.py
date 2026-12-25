@@ -58,10 +58,6 @@ class ListPage(BaseModel, Generic[Item]):
     limit: int
 
 
-class MessageResponse(BaseModel):
-    message: str
-
-
 # ---- Accounts ----
 
 
@@ -102,7 +98,6 @@ class UserResponse(FromModel):
     first_name: str
     last_name: str
     is_admin: bool
-    created_at: datetime | None
 
 
 class AdminStatusUpdate(BaseModel):
@@ -155,8 +150,6 @@ class ProductResponse(FromModel):
     images: Annotated[list[str], BeforeValidator(lambda images: images or [])]  # null in old rows
     stock: int
     is_available: bool
-    created_at: datetime | None
-    updated_at: datetime | None
 
 
 class ImageUploadResponse(BaseModel):
@@ -281,7 +274,6 @@ class QuoteLine(BaseModel):
     image: str | None
     quantity: int
     available: int  # how many can be bought; less than quantity means the cart must change
-    line_total: float
 
 
 class ShippingOption(BaseModel):
@@ -323,7 +315,6 @@ class OrderItemResponse(FromModel):
 
 class OrderResponse(FromModel):
     id: int
-    user_id: int
     subtotal: float
     shipping_amount: float
     tax_amount: float
@@ -344,7 +335,6 @@ class OrderResponse(FromModel):
     delivered_at: datetime | None
     cancelled_at: datetime | None
     created_at: datetime | None
-    updated_at: datetime | None
 
 
 class PaymentStart(BaseModel):

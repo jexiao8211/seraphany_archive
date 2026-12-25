@@ -53,8 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title=settings.app_name,
-    version=settings.app_version,
+    title="Seraphany Archive",
     lifespan=lifespan,
     docs_url="/api/docs" if settings.debug else None,
     redoc_url=None,
@@ -96,14 +95,21 @@ async def protect(
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith(("/assets/", "/uploads/")) and response.status_code == 200:
+        # A changed file gets a new name.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 
 @app.exception_handler(RequestValidationError)
 def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
     """Say what is wrong without repeating the input: it may be a password, or not even text."""
-    problems = [{key: problem[key] for key in ("type", "loc", "msg")} for problem in error.errors()]
-    return JSONResponse({"detail": problems}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+    problem = error.errors()[0]
+    field, message = problem["loc"][-1], problem["msg"].removeprefix("Value error, ")
+    # Problems with the whole body or a list entry have no field name to show.
+    if isinstance(field, str) and field not in ("body", "shipping_address"):
+        message = f"{field.replace('_', ' ')}: {message}"
+    return JSONResponse({"detail": message}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
 @app.exception_handler(PaymentError)

@@ -11,6 +11,8 @@ from app import main
 from app.config import settings
 from app.database import get_db
 
+from .conftest import ADDRESS
+
 MB = 1024 * 1024
 SITE = "http://testserver"
 
@@ -80,7 +82,7 @@ def test_other_sites_cannot_change_anything(client, admin, make_product, method,
 def test_our_own_site_and_programs_can(client):
     for headers in ({"Origin": settings.site_url}, {}):
         response = client.post("/newsletter", json={"email": "a@example.com"}, headers=headers)
-        assert response.status_code == 201
+        assert response.status_code == 204
 
 
 def test_other_sites_can_link_to_us_and_the_webhook_is_open(client):
@@ -132,6 +134,48 @@ def test_nonsense_is_the_senders_mistake_and_not_a_crash(client, path, body):
     assert response.status_code in (400, 422)
 
 
+DRESS = {"name": "Dress", "description": "Red", "category": "dresses"}
+ORDER = {
+    "items": [{"product_id": 1, "quantity": 1}],
+    "shipping_rate_id": 1,
+    "expected_total": 1,
+    "checkout_key": "8e0f7a52-6a3b-4a57-9d2b-0f6f2f1d9c11",
+}
+
+
+@pytest.mark.parametrize(
+    "path, body, sentence",
+    [
+        ("/products", DRESS | {"price": 0}, "price: Input should be greater than 0"),
+        ("/auth/me", {"first_name": ""}, "first name: String should have at least 1 character"),
+        ("/orders/quote", ORDER | {"country": "USA"}, "country: is not a country code"),
+        (
+            "/orders",
+            ORDER | {"shipping_address": ADDRESS | {"city": " "}},
+            "city: String should have at least 1 character",
+        ),
+        # Problems with a whole address, a list entry or the whole body have no field to name.
+        (
+            "/orders",
+            ORDER | {"shipping_address": ADDRESS | {"zip_code": ""}},
+            "A US address needs a ZIP code",
+        ),
+        (
+            "/orders/quote",
+            {"items": ["secret"]},
+            "Input should be a valid dictionary or object to extract fields from",
+        ),
+        ("/contact", None, "Field required"),
+    ],
+)
+def test_a_refusal_is_one_sentence_that_does_not_repeat_the_input(
+    client, admin, path, body, sentence
+):
+    method = "PUT" if path == "/auth/me" else "POST"
+    response = client.request(method, path, json=body, headers=admin)
+    assert (response.status_code, response.json()) == (422, {"detail": sentence})
+
+
 # ---- Addresses ----
 
 
@@ -175,6 +219,15 @@ def test_pages_are_never_an_old_copy(production, path):
 )
 def test_files_of_the_website(production, path, text):
     assert production.get(path).text == text
+
+
+def test_files_that_never_change_are_kept_for_long(production):
+    (settings.upload_dir / "photo.webp").write_text("a photo")
+    for path in ("/assets/app.js", "/uploads/photo.webp"):
+        assert "immutable" in production.get(path).headers["cache-control"]
+    for path in ("/assets/nope.js", "/uploads/nope.webp"):  # it may be there tomorrow
+        response = production.get(path)
+        assert response.status_code == 404 and "cache-control" not in response.headers
 
 
 @pytest.mark.parametrize("path", ["/nope.png", "/assets/nope.js", "/uploads/nope.webp"])

@@ -131,10 +131,10 @@ def two_mails(db, mailbox):
     db.commit()
 
 
-def test_a_mail_being_picked_up_is_left_alone(two_mails, mailbox, session_factory, meanwhile):
+def test_a_mail_being_picked_up_is_left_alone(two_mails, mailbox, sweep, meanwhile):
     race = meanwhile(
-        lambda: emails.send_queued(session_factory),
-        lambda: emails.send_queued(session_factory),
+        lambda: sweep(emails.send_queued),
+        lambda: sweep(emails.send_queued),
         before="UPDATE emails",
     )
     assert (race.first, race.second) == (1, 1)
@@ -142,26 +142,26 @@ def test_a_mail_being_picked_up_is_left_alone(two_mails, mailbox, session_factor
     assert sorted(mailbox) == ["a@example.com", "b@example.com"]
 
 
-def test_a_mail_being_sent_is_left_alone(two_mails, monkeypatch, session_factory):
+def test_a_mail_being_sent_is_left_alone(two_mails, monkeypatch, sweep):
     sent = []
 
     def slow_send(mail):
         if not sent:
             sent.append(mail.recipient)
-            assert emails.send_queued(session_factory) == 1  # only the other one
+            assert sweep(emails.send_queued) == 1  # only the other one
         else:
             sent.append(mail.recipient)
 
     monkeypatch.setattr(emails, "_send", slow_send)
-    assert emails.send_queued(session_factory) == 1
+    assert sweep(emails.send_queued) == 1
     assert sent == ["a@example.com", "b@example.com"]
 
 
-def test_many_mails_and_many_sweepers(db, mailbox, session_factory, together):
+def test_many_mails_and_many_sweepers(db, mailbox, sweep, together):
     for n in range(30):
         emails.queue(db, f"{n}@example.com", "Hello", "Text")
     db.commit()
-    handled = together(*[lambda: emails.send_queued(session_factory)] * 5)
+    handled = together(*[lambda: sweep(emails.send_queued)] * 5)
     assert sum(handled) == 30
     assert sorted(mailbox) == sorted(f"{n}@example.com" for n in range(30))
     assert {mail.status for mail in db.query(Email)} == {"SENT"}
