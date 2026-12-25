@@ -1,0 +1,84 @@
+/* What is in an order and what it costs. Used by the cart, checkout and order pages. */
+.item-list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.item-list-row:first-child {
+  padding-top: 0;
+}
+
+.item-list-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.item-list-image {
+  width: 4rem;
+  height: 5rem;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-secondary);
+}
+
+.item-list-details {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.item-list-details p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.item-list-details .item-list-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.item-list-details .item-list-problem {
+  color: var(--color-danger);
+}
+
+.item-list-total {
+  margin: 0;
+}
+
+.order-summary {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.75rem var(--spacing-md);
+}
+
+.order-summary dd {
+  text-align: right;
+}
+
+.order-summary-total {
+  margin: var(--spacing-xs) calc(var(--spacing-md) * -1) 0 0;
+  padding-top: var(--spacing-md);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+}
+
+.order-summary dd.order-summary-total {
+  margin-right: 0;
+}
+
+.shipping-address {
+  margin: 0;
+  font-style: normal;
+  line-height: 1.75;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.shipping-method {
+  margin: var(--spacing-md) 0 0;
+  color: var(--color-text-muted);
+}

@@ -1,0 +1,33 @@
+/* About, Rentals, Showroom and Contact */
+.info-page {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: var(--spacing-2xl) var(--spacing-md);
+}
+
+.info-page h1 {
+  font-size: 2.25rem;
+}
+
+.info-page h2 {
+  margin-top: var(--spacing-2xl);
+  font-size: var(--font-size-2xl);
+}
+
+.info-page p {
+  color: var(--color-text-secondary);
+  line-height: 1.75;
+}
+
+.info-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--spacing-xl);
+  margin-top: var(--spacing-lg);
+}
+
+.info-points h3 {
+  margin-bottom: var(--spacing-sm);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}

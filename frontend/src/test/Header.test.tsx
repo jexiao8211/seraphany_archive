@@ -1,181 +1,81 @@
-/**
- * Tests for Header component
- * Following TDD approach - tests written before implementation
- */
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { BrowserRouter } from 'react-router-dom'
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Header from '../components/Header'
+import * as api from '../services/api'
+import { customer, fillCart, makePage, makeProduct, renderApp } from './helpers'
 
-// Mock the contexts
-const mockUseCart = vi.fn()
-const mockUseAuth = vi.fn()
+vi.mock('../services/api')
 
-vi.mock('../contexts/CartContext', () => ({
-  useCart: () => mockUseCart()
-}))
-
-vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => mockUseAuth()
-}))
-
-const renderWithProviders = (component: React.ReactElement) => {
-  return render(
-    <BrowserRouter>
-      {component}
-    </BrowserRouter>
-  )
+const desktopNav = () => screen.getByRole('navigation', { name: 'Main' })
+const openSearch = async () => {
+  await userEvent.click(screen.getAllByRole('button', { name: 'Search' })[0])
+  return screen.getByRole('textbox', { name: 'Search products' })
 }
 
 describe('Header', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('guest'))
+    vi.mocked(api.getProducts).mockResolvedValue(makePage([makeProduct()]))
   })
 
-  it('renders site title and navigation', () => {
-    // Mock empty cart and no user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
-
-    renderWithProviders(<Header />)
-
-    expect(screen.getByText('Vintage Store')).toBeInTheDocument()
-    expect(screen.getByText('Home')).toBeInTheDocument()
-    expect(screen.getByText('Products')).toBeInTheDocument()
-    expect(screen.getByText('Cart (0)')).toBeInTheDocument()
+  it('offers guests a login and hides the account links', () => {
+    renderApp(<Header />)
+    expect(screen.getAllByRole('link', { name: 'Log in' })[0]).toHaveAttribute('href', '/login')
+    expect(desktopNav()).not.toHaveTextContent('Orders')
+    expect(desktopNav()).not.toHaveTextContent('Admin')
   })
 
-  it('displays cart item count', () => {
-    // Mock cart with items
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 3
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
+  it('shows Orders to customers and Admin only to admins', async () => {
+    vi.mocked(api.getCurrentUser).mockResolvedValue(customer)
+    const { unmount } = renderApp(<Header />)
+    await waitFor(() => expect(desktopNav()).toHaveTextContent('Orders'))
+    expect(desktopNav()).not.toHaveTextContent('Admin')
+    unmount()
 
-    renderWithProviders(<Header />)
-
-    expect(screen.getByText('Cart (3)')).toBeInTheDocument()
+    vi.mocked(api.getCurrentUser).mockResolvedValue({ ...customer, is_admin: true })
+    renderApp(<Header />)
+    await waitFor(() => expect(desktopNav()).toHaveTextContent('Admin'))
   })
 
-  it('shows login button when user is not authenticated', () => {
-    // Mock no user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
-
-    renderWithProviders(<Header />)
-
-    expect(screen.getByText('Login')).toBeInTheDocument()
-    expect(screen.getByText('Register')).toBeInTheDocument()
+  it('counts the items in the cart', () => {
+    fillCart({ id: 1, name: 'Silk Dress', price: 120, quantity: 3, image: '' })
+    renderApp(<Header />)
+    expect(screen.getByRole('link', { name: 'Cart' })).toHaveTextContent('3')
   })
 
-  it('shows user menu when user is authenticated', () => {
-    // Mock authenticated user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: { id: 1, email: 'test@example.com', first_name: 'John', last_name: 'Doe' },
-      login: vi.fn(),
-      logout: vi.fn()
-    })
+  it('searches once typing stops, not once per letter', async () => {
+    renderApp(<Header />)
+    await userEvent.type(await openSearch(), 'silk')
 
-    renderWithProviders(<Header />)
-
-    expect(screen.getByText('John Doe')).toBeInTheDocument()
-    expect(screen.getByText('Logout')).toBeInTheDocument()
+    expect(await screen.findByText('Silk Dress')).toBeInTheDocument()
+    expect(api.getProducts).toHaveBeenCalledTimes(1)
+    expect(api.getProducts).toHaveBeenCalledWith({ search: 'silk', limit: 8 })
   })
 
-  it('allows user to logout', () => {
-    const mockLogout = vi.fn()
-    
-    // Mock authenticated user with logout function
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: { id: 1, email: 'test@example.com', first_name: 'John', last_name: 'Doe' },
-      login: vi.fn(),
-      logout: mockLogout
-    })
-
-    renderWithProviders(<Header />)
-
-    const logoutButton = screen.getByText('Logout')
-    fireEvent.click(logoutButton)
-
-    expect(mockLogout).toHaveBeenCalled()
+  it('offers all results only when there are more than fit', async () => {
+    vi.mocked(api.getProducts).mockResolvedValue(makePage([makeProduct()], 20))
+    renderApp(<Header />)
+    await userEvent.type(await openSearch(), 'silk')
+    expect(await screen.findByRole('link', { name: 'View all 20 results' })).toHaveAttribute(
+      'href',
+      '/products?search=silk'
+    )
   })
 
-  it('navigates to different pages when links are clicked', () => {
-    // Mock empty cart and no user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
+  it('lets the arrow keys reach the results, and Escape go back to the button', async () => {
+    renderApp(<Header />)
+    const input = await openSearch()
+    await userEvent.type(input, 'silk')
+    const result = await screen.findByRole('link', { name: /silk dress/i })
 
-    renderWithProviders(<Header />)
+    await userEvent.keyboard('{ArrowDown}')
+    expect(result).toHaveFocus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(input).toHaveFocus()
 
-    const homeLink = screen.getByText('Home')
-    const productsLink = screen.getByText('Products')
-    const cartLink = screen.getByText('Cart (0)')
-
-    expect(homeLink.closest('a')).toHaveAttribute('href', '/')
-    expect(productsLink.closest('a')).toHaveAttribute('href', '/products')
-    expect(cartLink.closest('a')).toHaveAttribute('href', '/cart')
-  })
-
-  it('displays search bar', () => {
-    // Mock empty cart and no user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
-
-    renderWithProviders(<Header />)
-
-    expect(screen.getByPlaceholderText('Search products...')).toBeInTheDocument()
-  })
-
-  it('handles search input', () => {
-    // Mock empty cart and no user
-    mockUseCart.mockReturnValue({
-      getItemCount: () => 0
-    })
-    mockUseAuth.mockReturnValue({
-      user: null,
-      login: vi.fn(),
-      logout: vi.fn()
-    })
-
-    renderWithProviders(<Header />)
-
-    const searchInput = screen.getByPlaceholderText('Search products...')
-    fireEvent.change(searchInput, { target: { value: 'vintage dress' } })
-
-    expect(searchInput).toHaveValue('vintage dress')
+    await userEvent.keyboard('{Escape}')
+    expect(input).not.toBeInTheDocument()
+    expect(document.activeElement).toHaveAccessibleName('Search')
   })
 })

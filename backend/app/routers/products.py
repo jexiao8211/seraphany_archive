@@ -1,154 +1,132 @@
-"""
-Products router - handles product CRUD operations
-"""
-from fastapi import APIRouter, Depends, HTTPException, status
-from typing import Optional
+"""Product listing and admin product management."""
 
-from ..database import DatabaseService
-from ..dependencies import get_database_service, get_admin_user
-from ..schemas import (
-    ProductCreate,
-    ProductResponse,
-    ProductListResponse,
-    UserResponse,
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from ..dependencies import (
+    DbSession,
+    Limit,
+    Page,
+    RecordId,
+    SearchText,
+    fetch_page,
+    get_admin_user,
+    get_or_404,
 )
+from ..models import Product
+from ..schemas import Fee, ListPage, ProductCreate, ProductResponse, ProductUpdate
+from ..storage import is_missing
 
-router = APIRouter(prefix="/products", tags=["Products"])
+router = APIRouter(tags=["Products"])
+admin = APIRouter(dependencies=[Depends(get_admin_user)])
 
-
-@router.get("", response_model=ProductListResponse)
-async def get_products(
-    page: int = 1,
-    limit: int = 100,
-    category: Optional[str] = None,
-    search: Optional[str] = None,
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Get products with optional filtering and pagination."""
-    result = db.get_products(page=page, limit=limit, category=category, search=search)
-    return result
+# The id settles ties, so that no product is on two pages or on none.
+SORT_ORDERS = {
+    "newest": (Product.created_at.desc(), Product.id.desc()),
+    "price_asc": (Product.price, Product.id),
+    "price_desc": (Product.price.desc(), Product.id.desc()),
+}
 
 
-@router.get("/{product_id}", response_model=ProductResponse)
-async def get_product(
-    product_id: int,
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Get a single product by ID."""
-    product = db.get_product(product_id)
-    if not product:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Product not found"
+class ProductFilters(BaseModel):
+    page: Page = 1
+    limit: Limit = 24
+    category: SearchText = ""
+    search: SearchText = ""
+    min_price: Fee | None = None
+    max_price: Fee | None = None
+    in_stock: bool = False
+    sort: Literal["newest", "price_asc", "price_desc"] = "newest"
+
+
+class AdminProductFilters(ProductFilters):
+    removed: bool = False
+
+
+def _list(db: DbSession, filters: ProductFilters, *, is_available: bool) -> dict[str, Any]:
+    query = select(Product).where(Product.is_available == is_available)
+    if filters.category:
+        query = query.where(Product.category == filters.category)
+    if filters.search:
+        query = query.where(Product.name.icontains(filters.search, autoescape=True))
+    if filters.min_price is not None:
+        query = query.where(Product.price >= filters.min_price)
+    if filters.max_price is not None:
+        query = query.where(Product.price <= filters.max_price)
+    if filters.in_stock:
+        query = query.where(Product.stock > 0)
+
+    return fetch_page(db, query.order_by(*SORT_ORDERS[filters.sort]), filters.page, filters.limit)
+
+
+@router.get("/products", response_model=ListPage[ProductResponse])
+def list_products(db: DbSession, filters: Annotated[ProductFilters, Query()]) -> dict[str, Any]:
+    return _list(db, filters, is_available=True)
+
+
+@admin.get("/admin/products", response_model=ListPage[ProductResponse])
+def list_products_for_admin(
+    db: DbSession, filters: Annotated[AdminProductFilters, Query()]
+) -> dict[str, Any]:
+    return _list(db, filters, is_available=not filters.removed)
+
+
+@router.get("/products/categories")
+def list_categories(db: DbSession) -> list[str]:
+    """The categories that have something in them."""
+    return list(
+        db.scalars(
+            select(Product.category)
+            .where(Product.is_available)
+            .distinct()
+            .order_by(Product.category)
         )
+    )
+
+
+@router.get("/products/{product_id}", response_model=ProductResponse)
+def get_product(product_id: RecordId, db: DbSession) -> Product:
+    return get_or_404(db, Product, product_id)
+
+
+def _check_photos(images: list[str]) -> None:
+    """Photos are cleaned up when the form stays open for more than a day."""
+    if any(map(is_missing, images)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A photo is no longer there. Remove it and upload it again."
+        )
+
+
+@admin.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+def create_product(body: ProductCreate, db: DbSession) -> Product:
+    _check_photos(body.images)
+    product = Product(**body.model_dump())
+    db.add(product)
+    db.commit()
     return product
 
 
-@router.post("", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
-async def create_product(
-    product: ProductCreate,
-    current_user: UserResponse = Depends(get_admin_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Create a new product (admin only)."""
-    try:
-        product_data = {
-            "name": product.name,
-            "description": product.description,
-            "price": product.price,
-            "category": product.category,
-            "images": product.images,
-            "is_available": True
-        }
-        
-        created_product = db.create_product(product_data)
-        
-        return ProductResponse(
-            id=created_product["id"],
-            name=created_product["name"],
-            description=created_product["description"],
-            price=created_product["price"],
-            category=created_product["category"],
-            images=created_product["images"],
-            is_available=created_product["is_available"]
-        )
-        
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to create product: {str(e)}"
-        )
+@admin.put("/products/{product_id}", response_model=ProductResponse)
+def update_product(product_id: RecordId, body: ProductUpdate, db: DbSession) -> Product:
+    """Change the fields that are sent. Send stock only to change it: sales change it too."""
+    product = get_or_404(db, Product, product_id)
+    _check_photos([image for image in body.images if image not in (product.images or [])])
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(product, field, value)
+    db.commit()
+    return product
 
 
-@router.put("/{product_id}", response_model=ProductResponse)
-async def update_product(
-    product_id: int,
-    product: ProductCreate,
-    current_user: UserResponse = Depends(get_admin_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Update a product (admin only)."""
-    try:
-        product_data = {
-            "name": product.name,
-            "description": product.description,
-            "price": product.price,
-            "category": product.category,
-            "images": product.images
-        }
-        
-        updated_product = db.update_product(product_id, product_data)
-        
-        return ProductResponse(
-            id=updated_product["id"],
-            name=updated_product["name"],
-            description=updated_product["description"],
-            price=updated_product["price"],
-            category=updated_product["category"],
-            images=updated_product["images"],
-            is_available=updated_product["is_available"]
-        )
-        
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to update product: {str(e)}"
-        )
+@admin.delete("/products/{product_id}", response_model=ProductResponse)
+def delete_product(product_id: RecordId, db: DbSession) -> Product:
+    """Take a product out of the shop. The row stays because past orders refer to it."""
+    product = get_or_404(db, Product, product_id)
+    product.is_available = False
+    db.commit()
+    return product
 
 
-@router.delete("/{product_id}", response_model=ProductResponse)
-async def delete_product(
-    product_id: int,
-    current_user: UserResponse = Depends(get_admin_user),
-    db: DatabaseService = Depends(get_database_service)
-):
-    """Delete a product - soft delete (sets is_available to False). Admin only."""
-    try:
-        deleted_product = db.delete_product(product_id)
-        
-        return ProductResponse(
-            id=deleted_product["id"],
-            name=deleted_product["name"],
-            description=deleted_product["description"],
-            price=deleted_product["price"],
-            category=deleted_product["category"],
-            images=deleted_product["images"],
-            is_available=deleted_product["is_available"]
-        )
-        
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(e)
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to delete product: {str(e)}"
-        )
-
+router.include_router(admin)

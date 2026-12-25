@@ -1,115 +1,97 @@
-/**
- * Authentication context for managing user state
- */
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { User, RegisterData } from '../types'
 import * as api from '../services/api'
-import { authStorage } from '../utils/auth'
+import { queryKeys } from '../services/queryKeys'
+import type { ProfileData, RegisterData, User } from '../types'
+import { isLoggedOut } from '../utils/errors'
 
 interface AuthContextType {
   user: User | null
+  /** True until it is known whether this browser is logged in. */
   isLoading: boolean
+  /** The server could not say who this is. They may well be logged in. */
+  isUnknown: boolean
   login: (email: string, password: string) => Promise<void>
+  register: (user: RegisterData) => Promise<void>
+  /** Fails when the server can't be reached: the login is then still valid. */
   logout: () => Promise<void>
-  register: (userData: RegisterData) => Promise<void>
+  updateProfile: (profile: ProfileData) => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [user, setUser] = useState<User | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [isUnknown, setIsUnknown] = useState(false)
+  const otherTabs = useRef<BroadcastChannel>(undefined)
+  const userId = user?.id ?? null
 
-  // Auto-login on app load if token exists
+  const forgetUser = useCallback(() => {
+    setUser(null)
+    setIsUnknown(false)
+    // The next person to log in on this browser must not see any of this.
+    queryClient.removeQueries({ queryKey: queryKeys.orders.all })
+    queryClient.removeQueries({ queryKey: queryKeys.admin.all })
+  }, [queryClient])
+
+  useEffect(() => api.onSessionExpired(forgetUser), [forgetUser])
+
   useEffect(() => {
-    const initAuth = async () => {
-      const token = authStorage.getToken()
-      const savedUser = authStorage.getUser()
-
-      if (token && savedUser) {
-        // Try to verify token is still valid by fetching current user
-        try {
-          const currentUser = await api.getCurrentUser()
-          setUser(currentUser)
-          authStorage.setUser(currentUser) // Update saved user data
-        } catch (error) {
-          // Token is invalid, clear auth data
-          authStorage.clearAuth()
-          setUser(null)
-        }
-      }
-      setIsLoading(false)
-    }
-
-    initAuth()
+    api
+      .getCurrentUser()
+      .then(setUser)
+      .catch((error) => setIsUnknown(!isLoggedOut(error)))
+      .finally(() => setIsLoading(false))
   }, [])
 
-  const login = async (email: string, password: string) => {
+  // All tabs share one login. When it becomes someone else's in another tab, this one starts again,
+  // or it would show one person's name and act for the other.
+  useEffect(() => {
+    let channel: BroadcastChannel
     try {
-      // Call login API
-      const tokenData = await api.login({ email, password })
-      
-      // Store token
-      authStorage.setToken(tokenData.access_token)
-      
-      // Fetch user data
-      const userData = await api.getCurrentUser()
-      
-      // Update state and storage
-      setUser(userData)
-      authStorage.setUser(userData)
-    } catch (error: any) {
-      // Clear any partial auth data
-      authStorage.clearAuth()
-      throw new Error(error.response?.data?.detail || 'Login failed')
+      channel = new BroadcastChannel('seraphany_login')
+    } catch {
+      return // A browser may block this along with storage. The shop works without it.
     }
+    channel.onmessage = ({ data }) => {
+      if (data !== userId) window.location.reload()
+    }
+    otherTabs.current = channel
+    return () => channel.close()
+  }, [userId])
+
+  const startSession = (newUser: User) => {
+    otherTabs.current?.postMessage(newUser.id)
+    setUser(newUser)
   }
+
+  const login = async (email: string, password: string) =>
+    startSession(await api.login({ email, password }))
+
+  const register = async (newUser: RegisterData) => startSession(await api.register(newUser))
 
   const logout = async () => {
-    try {
-      // Call logout API (optional, backend may not need it)
-      await api.logout()
-    } catch (error) {
-      console.error('Logout API error:', error)
-    } finally {
-      // Always clear local auth data
-      authStorage.clearAuth()
-      setUser(null)
-    }
+    await api.logout()
+    otherTabs.current?.postMessage(null)
+    forgetUser()
   }
 
-  const register = async (userData: RegisterData) => {
-    try {
-      // Call register API
-      await api.register(userData)
-      
-      // After registration, log the user in automatically
-      await login(userData.email, userData.password)
-    } catch (error: any) {
-      throw new Error(error.response?.data?.detail || 'Registration failed')
-    }
-  }
+  const updateProfile = async (profile: ProfileData) => setUser(await api.updateProfile(profile))
 
   return (
     <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        login,
-        logout,
-        register,
-      }}
+      value={{ user, isLoading, isUnknown, login, register, logout, updateProfile }}
     >
       {children}
     </AuthContext.Provider>
   )
 }
 
-export const useAuth = () => {
+export function useAuth(): AuthContextType {
   const context = useContext(AuthContext)
-  if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider')
   return context
 }

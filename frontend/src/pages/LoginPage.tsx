@@ -1,99 +1,58 @@
-/**
- * Login page
- */
-import React, { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import AuthCard from '../components/AuthCard'
+import { TextField } from '../components/FormField'
+import { FormError } from '../components/FormMessage'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
+import { useReturnPath } from '../hooks/useReturnPath'
+import { useSingleMutation } from '../hooks/useSingleMutation'
+import { onSubmit } from '../utils/forms'
 
-const LoginPage: React.FC = () => {
+export default function LoginPage() {
+  const { user, login } = useAuth()
+  const returnPath = useReturnPath()
+  const { state } = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const navigate = useNavigate()
-  const { login } = useAuth()
+  const logIn = useSingleMutation({ mutationFn: () => login(email, password) })
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-    setIsLoading(true)
-
-    try {
-      await login(email, password)
-      navigate('/products')
-    } catch (err: any) {
-      // Show the actual error message from the backend
-      setError(err.message || 'Invalid email or password')
-    } finally {
-      setIsLoading(false)
-    }
-  }
+  if (user) return <Navigate to={returnPath} replace />
 
   return (
-    <div className="auth-page">
-      <div className="auth-container">
-        <div className="auth-card">
-          <h1 className="auth-title">Login to Your Account</h1>
-          
-          {error && (
-            <div className="auth-error">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="auth-form">
-            <div className="auth-form-group">
-              <label htmlFor="email" className="auth-label">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="auth-input"
-                placeholder="your.email@example.com"
-              />
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="password" className="auth-label">
-                Password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="auth-submit"
-            >
-              {isLoading ? 'Logging in...' : 'Login'}
-            </button>
-          </form>
-
-          <div className="auth-footer">
-            <p>
-              Don't have an account?{' '}
-              <Link to="/register" className="auth-link">
-                Register here
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
+    <AuthCard title="Log in">
+      <FormError error={logIn.error} fallback="Could not log in. Please try again." />
+      <form onSubmit={onSubmit(() => logIn.mutate())}>
+        <TextField
+          label="Email"
+          name="email"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          required
+        />
+        <PasswordField
+          label="Password"
+          name="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <button type="submit" disabled={logIn.isPending} className="button primary block">
+          {logIn.isPending ? 'Logging in...' : 'Log in'}
+        </button>
+      </form>
+      <p className="auth-footer">
+        <Link to="/forgot-password" state={{ ...state, email }} className="auth-link">
+          Forgot your password?
+        </Link>
+      </p>
+      <p className="auth-footer">
+        New here?{' '}
+        <Link to="/register" state={state} className="auth-link">
+          Create an account
+        </Link>
+      </p>
+    </AuthCard>
   )
 }
-
-export default LoginPage
-

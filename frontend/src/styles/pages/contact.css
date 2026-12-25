@@ -1,0 +1,7 @@
+.contact-form {
+  margin-top: var(--spacing-lg);
+}
+
+.contact-form input[type='date'] {
+  max-width: 14rem;
+}

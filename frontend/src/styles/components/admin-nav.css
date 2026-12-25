@@ -1,0 +1,66 @@
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--spacing-lg);
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--spacing-md) var(--spacing-xl) 0;
+}
+
+/* A message above every admin page, in line with it. */
+.admin-notice {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: var(--spacing-md) var(--spacing-xl) 0;
+}
+
+.admin-notice .admin-problem {
+  margin: 0;
+}
+
+/* Also the links that switch what a list shows. */
+.admin-nav-link {
+  padding: var(--spacing-sm) 0;
+  border-bottom: 2px solid transparent;
+  color: var(--color-text-muted);
+  transition: color var(--transition);
+}
+
+.admin-nav-link:hover,
+.admin-nav-link[aria-current] {
+  color: var(--color-text-primary);
+}
+
+.admin-nav-link[aria-current] {
+  border-bottom-color: var(--color-primary);
+  font-weight: 600;
+}
+
+.admin-nav-count {
+  margin-left: var(--spacing-xs);
+  padding: 0 0.4rem;
+  border-radius: 1rem;
+  background-color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-white);
+}
+
+@media (max-width: 767px) {
+  .admin-nav {
+    gap: 0 0.75rem;
+    padding: var(--spacing-sm) var(--spacing-md) 0;
+    font-size: var(--font-size-sm);
+  }
+
+  .admin-notice {
+    padding: var(--spacing-md) var(--spacing-md) 0;
+  }
+}
+
+@media print {
+  .admin-nav,
+  .admin-notice {
+    display: none;
+  }
+}

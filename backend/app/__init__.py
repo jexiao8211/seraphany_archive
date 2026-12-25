@@ -1,1 +1,1 @@
-# Vintage Store Backend API
+"""Seraphany Archive backend API."""

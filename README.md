@@ -1,259 +1,139 @@
 # Seraphany Archive
 
-A modern full-stack e-commerce platform for archival designer clothing, built with FastAPI and React.
+A complete online shop for archival designer clothing: FastAPI and PostgreSQL behind, React in front.
 
 ![Python](https://img.shields.io/badge/Python-3.11+-blue.svg)
-![React](https://img.shields.io/badge/React-18+-61DAFB.svg)
+![React](https://img.shields.io/badge/React-19-61DAFB.svg)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178C6.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
-
-
 
 https://github.com/user-attachments/assets/c3bd0f1f-5bbf-4a27-b25a-306245682745
 
+The shop is not online at the moment. Everything runs on your own computer, with pretend payments and
+printed emails. [TODO.md](TODO.md) lists what to switch on before it goes live.
 
+## What it does
 
+**Customers** browse, filter and search, order with live stock, shipping and tax, pay by card, follow
+the parcel, cancel for a refund, ask for a rental or a showroom visit, and manage their account.
 
-## ✨ Features
+**Admins** ship and refund orders, print packing slips, manage products, photos and stock, answer
+messages, set shipping prices and tax rates, and choose who else is an admin.
 
-### Customer Features
-- 🛍️ **Product Browsing** - Browse products with category filtering and search
-- 🖼️ **Image Galleries** - Multiple product images with hover preview
-- 🛒 **Shopping Cart** - Persistent cart (survives page refresh)
-- 📦 **Order Management** - Place orders, view history, cancel pending orders
-- 🔐 **User Authentication** - Secure JWT-based authentication
+## How an order moves
 
-### Admin Features
-- 📝 **Product Management** - Create, edit, delete products
-- 🖼️ **Image Upload** - Drag-and-drop multi-image upload
-- 👥 **User Management** - View users, manage admin privileges
-- 📊 **Order Overview** - View and manage customer orders
-
-### Technical Features
-- 🏗️ **Modular Architecture** - Clean separation of concerns with routers
-- ✅ **Type Safety** - Full TypeScript frontend, Pydantic validation backend
-- 🧪 **Test Coverage** - 39 passing tests for API endpoints
-- 🔔 **Toast Notifications** - Professional user feedback system
-- 📱 **Responsive Design** - Works on desktop and mobile
-
-## 🛠️ Tech Stack
-
-### Backend
-- **Framework:** FastAPI (Python 3.11+)
-- **Database:** PostgreSQL with SQLAlchemy ORM
-- **Authentication:** JWT tokens with passlib
-- **Migrations:** Alembic
-- **Validation:** Pydantic v2
-
-### Frontend
-- **Framework:** React 18 with TypeScript
-- **Routing:** React Router v6
-- **State Management:** React Context + React Query
-- **Build Tool:** Vite
-- **Styling:** CSS Modules
-
-## 📁 Project Structure
-
-```
-seraphany_archive/
-├── backend/
-│   ├── app/
-│   │   ├── routers/          # API route handlers
-│   │   │   ├── auth.py       # Authentication endpoints
-│   │   │   ├── products.py   # Product CRUD
-│   │   │   ├── orders.py     # Order management
-│   │   │   ├── uploads.py    # Image uploads
-│   │   │   └── users.py      # Admin user management
-│   │   ├── main.py           # FastAPI app initialization
-│   │   ├── schemas.py        # Pydantic models
-│   │   ├── models.py         # SQLAlchemy models
-│   │   ├── database.py       # Database service
-│   │   ├── auth.py           # JWT utilities
-│   │   ├── config.py         # App configuration
-│   │   └── storage.py        # File upload handling
-│   ├── alembic/              # Database migrations
-│   ├── tests/                # API tests
-│   └── uploads/              # Uploaded images
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/       # Reusable UI components
-│   │   ├── pages/            # Page components
-│   │   ├── contexts/         # React contexts (Auth, Cart, Toast)
-│   │   ├── services/         # API client
-│   │   ├── hooks/            # Custom hooks
-│   │   ├── types/            # TypeScript definitions
-│   │   ├── styles/           # CSS files
-│   │   └── config/           # Frontend configuration
-│   └── public/               # Static assets
-│
-└── TODO.md                   # Project roadmap & progress
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Pending: order placed,<br/>items held
+    Pending --> Confirmed: paid
+    Confirmed --> Shipped
+    Shipped --> Delivered
+    Pending --> Cancelled: cancelled,<br/>or not paid in time
+    Confirmed --> Cancelled: cancelled,<br/>money refunded
 ```
 
-## 🚀 Getting Started
+- **Items are held while someone pays**, about half an hour. If they don't, the items go back on sale.
+- **The payment company decides what is paid**, never the browser. Its messages are checked for a
+  valid signature, may arrive twice or late, and always end in the same result.
+- **Refunds and emails are written down first and sent afterwards**, so a crash can't lose them.
+- `backend/app/ordering.py` holds all of these rules and explains them at the top.
 
-### Prerequisites
-- Python 3.11+
-- Node.js 18+
-- PostgreSQL 14+ (or use SQLite for development)
-- Poetry (Python package manager)
+## Run it
 
-### Backend Setup
+You need Python 3.11+, Node.js 22.12+ or 24, PostgreSQL 14+ and
+[Poetry](https://python-poetry.org).
 
 ```bash
-# Navigate to backend directory
+# The API, on port 8000
 cd backend
-
-# Install dependencies
 poetry install
-
-# Copy environment file and configure
-cp .example_env .env
-# Edit .env with your database credentials
-
-# Run database migrations
-poetry run alembic upgrade head
-
-# Start development server
+createdb -U postgres vintage_store_dev     # an empty database
+cp .example_env .env                       # then set DATABASE_URL in it
+poetry run alembic upgrade head            # creates the tables
+poetry run python seed_products.py         # sample products
+poetry run python create_admin.py          # your admin account
 poetry run uvicorn app.main:app --reload --port 8000
 ```
 
-### Frontend Setup
-
 ```bash
-# Navigate to frontend directory
+# The website, on http://localhost:5173
 cd frontend
-
-# Install dependencies
 npm install
-
-# Start development server
 npm run dev
 ```
 
-The frontend will be available at `http://localhost:5173` and the API at `http://localhost:8000`.
+The API's own documentation is at http://localhost:8000/api/docs while `DEBUG` is on. Every setting is
+explained in [backend/.example_env](backend/.example_env).
 
-## ⚙️ Environment Variables
-
-### Backend (`.env`)
-
-```env
-# Database
-DATABASE_URL="postgresql://user:password@localhost:5432/vintage_store"
-
-# Security
-SECRET_KEY="your-secret-key-change-in-production"
-
-# CORS (comma-separated or JSON array)
-CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173"
-
-# Debug mode
-DEBUG=True
-```
-
-### Frontend (`.env`)
-
-```env
-VITE_API_BASE_URL=http://localhost:8000
-```
-
-## 📚 API Documentation
-
-Once the backend is running, visit:
-- **Swagger UI:** http://localhost:8000/docs
-- **ReDoc:** http://localhost:8000/redoc
-
-### Key Endpoints
-
-| Method | Endpoint | Description | Auth |
-|--------|----------|-------------|------|
-| `POST` | `/auth/register` | Register new user | ❌ |
-| `POST` | `/auth/login` | Login, get JWT token | ❌ |
-| `GET` | `/auth/me` | Get current user | ✅ |
-| `GET` | `/products` | List products (with filters) | ❌ |
-| `GET` | `/products/{id}` | Get product details | ❌ |
-| `POST` | `/products` | Create product | 🔒 Admin |
-| `PUT` | `/products/{id}` | Update product | 🔒 Admin |
-| `DELETE` | `/products/{id}` | Soft delete product | 🔒 Admin |
-| `POST` | `/orders` | Create order | ✅ |
-| `GET` | `/orders` | Get user's orders | ✅ |
-| `POST` | `/orders/{id}/cancel` | Cancel order | ✅ |
-| `POST` | `/upload/product-images` | Upload images | 🔒 Admin |
-
-## 🧪 Testing
-
-```bash
-# Run backend tests
-cd backend
-poetry run pytest -v
-
-# Run with coverage
-poetry run pytest --cov=app --cov-report=html
-```
-
-Current test status: **39 tests passing** ✅
-
-## 🚢 Deployment
-
-### Backend (Railway/Render)
-
-1. Set environment variables in your hosting platform
-2. Ensure `DATABASE_URL` points to your production PostgreSQL
-3. Set a secure `SECRET_KEY`
-4. Configure `CORS_ORIGINS` for your frontend domain
-
-### Frontend (Netlify/Vercel)
-
-1. Set `VITE_API_BASE_URL` to your production API URL
-2. Build with `npm run build`
-3. Deploy the `dist` folder
-
-See `TODO.md` for detailed deployment checklist.
-
-## 🏗️ Architecture Decisions
-
-- **Soft Deletes:** Products are marked unavailable instead of deleted (preserves order history)
-- **JWT Authentication:** Stateless auth with token refresh support
-- **Local Image Storage:** With architecture ready for cloud migration (S3/R2)
-- **Cart Persistence:** Uses localStorage for cross-session cart retention
-- **Modular Routers:** Each domain (auth, products, orders) has its own router file
-
-## 📝 Development Notes
-
-### Creating an Admin User
+## Check it
 
 ```bash
 cd backend
-poetry run python create_admin.py
+poetry run pytest             # tests
+poetry run ruff check .       # lint
+poetry run mypy app           # types
+
+cd frontend
+npm test                      # tests
+npm run lint                  # lint
+npm run build                 # types and production build
+npm run format                # formatting
 ```
 
-### Seeding Sample Products
+The tests in `backend/tests/postgres` prove that things like two people buying the last item at the
+same moment go right. They need a PostgreSQL database that they may empty:
+`TEST_POSTGRES_URL=postgresql://.../test_shop`. Without it they are skipped.
 
-```bash
-cd backend
-poetry run python seed_products.py
+CI runs everything on each pull request and on each push to `main`, and also builds and starts the
+Docker image.
+
+## Where things are
+
+```
+backend/
+  app/
+    routers/          one file per part of the API
+    ordering.py       what happens to an order: placed, paid, sent, cancelled, refunded
+    payments.py       Stripe, and the pretend payments for trying things out
+    pricing.py        shipping and tax
+    emails.py         what the mails say, and sending them
+    maintenance.py    background jobs: expired orders, refunds, emails, clean-up
+    models.py         the database tables
+    schemas.py        what the API accepts and returns
+    auth.py           passwords and logins
+  alembic/            database changes, see ALEMBIC_GUIDE.md
+frontend/src/
+  pages/              one file per page, admin pages in pages/admin
+  components/         the parts pages are made of
+  services/           API client and cache keys
+  contexts/           login, cart and notifications
+  styles/             plain CSS, see CSS_ORGANIZATION.md
+Dockerfile            the whole shop in one image
 ```
 
-### Database Migrations
+## Hosting
 
-```bash
-# Create new migration
-poetry run alembic revision --autogenerate -m "description"
+One container serves the website and the API, so any host that runs containers will do.
 
-# Apply migrations
-poetry run alembic upgrade head
+1. Create a PostgreSQL database and a volume for the photos, mounted at `/data`.
+2. Set `DATABASE_URL` and `SITE_URL` (your `https://` address). Leave `DEBUG` off.
+3. Deploy the `Dockerfile`. It brings the database up to date each time it starts. `/api/health` tells
+   whether it runs.
+4. Create your admin account from inside the container: `python create_admin.py`.
+5. If the host puts a proxy in front, set `FORWARDED_ALLOW_IPS` to the proxy's address. Otherwise all
+   visitors look like one, and share one limit on login attempts.
 
-# Rollback
-poetry run alembic downgrade -1
-```
+Then work through [TODO.md](TODO.md).
 
-## 🤝 Contributing
+## Good to know
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
----
+- **Removed products stay in the database**, because past orders refer to them. An admin can put them
+  back.
+- **Logins** are random tokens in a cookie that scripts can't read. They last 30 days since the last
+  visit, and end when the password changes.
+- **The cart** lives in the browser. Prices and stock are always checked again by the API.
+- **Photos** are stored on disk as WebP in two sizes, without hidden data such as location. Ones that no
+  product uses are put aside in `unused` after a day, and deleted a month later.
+- **Background jobs** run inside the API. Several copies can run side by side.
+- **Emails** that can't be sent are tried for about three days. After that, the admin pages say so.

@@ -1,122 +1,114 @@
-"""
-Storage module for handling file uploads and management.
-Supports local storage with future cloud migration capability.
-"""
-import os
+"""Product photos on local disk, served from /uploads."""
+
+import io
+import logging
+import time
 import uuid
+from contextlib import suppress
 from datetime import datetime
-from typing import List, Optional
-from pathlib import Path
-import shutil
-from .config import get_upload_dir, get_max_file_size, get_allowed_file_types
+from urllib.parse import urlsplit
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import settings
+from .models import Product
+
+log = logging.getLogger(__name__)
+
+PRODUCTS_DIR = settings.upload_dir / "products"
+PRODUCTS_URL = "/uploads/products/"
+
+FORMATS = ("JPEG", "PNG", "WEBP")
+MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_PIXELS = 50_000_000  # a small file can unpack into an enormous picture
+TOO_BIG = "The picture has too many pixels"
+FULL_SIZE = 1600
+THUMBNAIL_SIZE = 600
+UNUSED_AFTER = 24 * 3600  # seconds, time to finish filling in the product form
+KEEP_UNUSED = 30 * UNUSED_AFTER
 
 
-class StorageService:
-    """Storage service for handling file operations"""
-    
-    def __init__(self, base_path: Optional[str] = None):
-        self.base_path = Path(base_path or get_upload_dir())
-        self.products_path = self.base_path / "products"
-        
-        # Ensure directories exist
-        self.products_path.mkdir(parents=True, exist_ok=True)
-    
-    def save_image(self, file_content: bytes, filename: str, folder: str = "products") -> str:
-        """
-        Save an image file and return the relative URL path.
-        
-        Args:
-            file_content: The file content as bytes
-            filename: Original filename
-            folder: Storage folder (default: "products")
-            
-        Returns:
-            Relative URL path (e.g., "/uploads/products/xyz.jpg")
-        """
-        # Generate unique filename
-        file_ext = Path(filename).suffix.lower()
-        unique_name = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}{file_ext}"
-        
-        # Determine storage path
-        if folder == "products":
-            storage_path = self.products_path / unique_name
-        else:
-            storage_path = self.base_path / folder / unique_name
-            storage_path.parent.mkdir(parents=True, exist_ok=True)
-        
-        # Save file
-        with open(storage_path, 'wb') as f:
-            f.write(file_content)
-        
-        # Return relative URL path
-        return f"/uploads/{folder}/{unique_name}"
-    
-    def delete_image(self, url_path: str) -> bool:
-        """
-        Delete an image file by its URL path.
-        
-        Args:
-            url_path: The URL path (e.g., "/uploads/products/xyz.jpg")
-            
-        Returns:
-            True if deleted successfully, False otherwise
-        """
-        try:
-            # Convert URL path to file path
-            if url_path.startswith("/uploads/"):
-                file_path = self.base_path / url_path[9:]  # Remove "/uploads/" prefix
-                if file_path.exists():
-                    file_path.unlink()
-                    return True
-            return False
-        except Exception:
-            return False
-    
-    def get_file_size(self, url_path: str) -> Optional[int]:
-        """
-        Get file size in bytes.
-        
-        Args:
-            url_path: The URL path
-            
-        Returns:
-            File size in bytes or None if not found
-        """
-        try:
-            if url_path.startswith("/uploads/"):
-                file_path = self.base_path / url_path[9:]
-                if file_path.exists():
-                    return file_path.stat().st_size
-        except Exception:
-            pass
-        return None
-    
-    def validate_image_file(self, filename: str, file_size: int) -> tuple[bool, str]:
-        """
-        Validate image file before saving.
-        
-        Args:
-            filename: Original filename
-            file_size: File size in bytes
-            
-        Returns:
-            (is_valid, error_message)
-        """
-        # Check file extension
-        allowed_extensions = get_allowed_file_types()
-        file_ext = Path(filename).suffix.lower()
-        
-        if file_ext not in allowed_extensions:
-            return False, f"File type not allowed. Allowed types: {', '.join(allowed_extensions)}"
-        
-        # Check file size
-        max_size_bytes = get_max_file_size()
-        if file_size > max_size_bytes:
-            max_size_mb = max_size_bytes // (1024 * 1024)
-            return False, f"File too large. Maximum size: {max_size_mb}MB"
-        
-        return True, ""
+class InvalidImage(ValueError):
+    pass
 
 
-# Global storage service instance
-storage_service = StorageService()
+def save_product_image(content: bytes) -> str:
+    """Save a photo and return the address it is served from.
+
+    It is redrawn as WebP, at most FULL_SIZE wide or tall. That drops anything hidden in the file,
+    such as where the photo was taken. A small copy for lists is saved next to it, named _thumb.
+    """
+    if len(content) > MAX_FILE_SIZE:
+        raise InvalidImage(f"File too large. Maximum size: {MAX_FILE_SIZE // 1024 // 1024}MB")
+    try:
+        with Image.open(io.BytesIO(content), formats=FORMATS) as original:
+            if original.width * original.height > MAX_PIXELS:
+                raise InvalidImage(TOO_BIG)
+            # Cameras save some ordinary photos as MPO, which counts as several pictures.
+            if getattr(original, "is_animated", False) and original.format != "MPO":
+                raise InvalidImage("Moving pictures are not supported")
+            # Without its colour profile a phone photo looks dull. Only fits if the mode stays RGB.
+            is_rgb = original.mode in ("RGB", "RGBA")
+            profile = original.info.get("icc_profile") if is_rgb else None
+            upright = ImageOps.exif_transpose(original)
+            if upright.mode.startswith("I"):  # 16 bits per pixel, which would turn out all white
+                upright = upright.convert("I").point(lambda value: value / 256)
+            picture = upright.convert("RGBA" if upright.has_transparency_data else "RGB")
+    except InvalidImage:
+        raise
+    except UnidentifiedImageError:
+        raise InvalidImage("Not a JPG, PNG or WebP image") from None
+    except Image.DecompressionBombError:
+        raise InvalidImage(TOO_BIG) from None
+    except Exception:  # Pillow raises almost anything for a broken file
+        raise InvalidImage("The picture is damaged") from None
+
+    name = f"{datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:8]}"
+    for size, suffix in ((FULL_SIZE, "full"), (THUMBNAIL_SIZE, "thumb")):
+        picture.thumbnail((size, size))  # only ever shrinks
+        picture.save(
+            PRODUCTS_DIR / f"{name}_{suffix}.webp", "WEBP", quality=85, icc_profile=profile
+        )
+    return f"{PRODUCTS_URL}{name}_full.webp"
+
+
+def _file_name(address: str) -> str:
+    return urlsplit(address).path.rsplit("/", 1)[-1]  # also when it is a full web address
+
+
+def is_missing(address: str) -> bool:
+    """Whether this is the address of an uploaded photo that is no longer there."""
+    return address.startswith("/uploads/") and not (PRODUCTS_DIR / _file_name(address)).is_file()
+
+
+def clean_up_images(db: Session) -> None:
+    """Put photos that no product uses aside after a day, and delete them a month later.
+
+    Any that are used after all come back. So nothing is lost when the shop starts with an empty
+    database, and the backup is only restored afterwards.
+    """
+    used = set()
+    for images in db.scalars(select(Product.images)):
+        for name in map(_file_name, images or []):
+            used |= {name, name.replace("_full.webp", "_thumb.webp")}
+    db.commit()
+
+    aside = PRODUCTS_DIR.parent / "unused"
+    aside.mkdir(exist_ok=True)
+    now, moved = time.time(), 0
+    for file in PRODUCTS_DIR.iterdir():
+        with suppress(FileNotFoundError):  # another copy of the shop was faster
+            if file.name not in used and file.stat().st_mtime < now - UNUSED_AFTER:
+                file.touch()  # the month starts now
+                file.replace(aside / file.name)
+                moved += 1
+    for file in aside.iterdir():
+        with suppress(FileNotFoundError):
+            if file.name in used:
+                file.replace(PRODUCTS_DIR / file.name)
+            elif file.stat().st_mtime < now - KEEP_UNUSED:
+                file.unlink()
+    if moved:
+        log.info("Moved %s unused photo files to %s", moved, aside)

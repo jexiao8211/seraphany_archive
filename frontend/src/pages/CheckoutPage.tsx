@@ -1,295 +1,264 @@
-/**
- * Checkout Page - Complete order with shipping address
- */
-import React, { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useMutation } from '@tanstack/react-query'
+import { useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import AddressFields from '../components/AddressFields'
+import DeliveryOptions from '../components/DeliveryOptions'
+import { FormError } from '../components/FormMessage'
+import ItemList from '../components/ItemList'
+import Loading from '../components/Loading'
+import OrderSummary from '../components/OrderSummary'
+import PageTitle from '../components/PageTitle'
+import RetryError from '../components/RetryError'
+import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import { useToast } from '../contexts/ToastContext'
-import { createOrder } from '../services/api'
-import type { ShippingAddress } from '../types'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { useOrders } from '../hooks/useOrder'
+import { useQuote } from '../hooks/useQuote'
+import { useRefreshOrders } from '../hooks/useRefreshOrders'
+import { useShopConfig } from '../hooks/useShopConfig'
+import { useSingleMutation } from '../hooks/useSingleMutation'
+import { createOrder, startPayment } from '../services/api'
+import type { NewOrder, ShippingAddress } from '../types'
+import { findAddressErrors, getInitialAddress } from '../utils/address'
+import { getCartLines, getSubtotal } from '../utils/cart'
+import { getErrorMessage, isRefused } from '../utils/errors'
+import { formatPrice, getCountryName } from '../utils/format'
 
-interface ShippingFormData {
-  street: string
-  city: string
-  state: string
-  zip_code: string
-  country: string
+interface CheckoutFormProps {
+  initialAddress: ShippingAddress
+  onAddressChange: (address: ShippingAddress) => void
+  countries: string[]
 }
 
-const CheckoutPage: React.FC = () => {
+function CheckoutForm({ initialAddress, onAddressChange, countries }: CheckoutFormProps) {
   const navigate = useNavigate()
-  const { items, getTotalPrice, clearCart } = useCart()
-  const { showError } = useToast()
-  
-  const [formData, setFormData] = useState<ShippingFormData>({
-    street: '',
-    city: '',
-    state: '',
-    zip_code: '',
-    country: ''
-  })
-  const [errors, setErrors] = useState<Partial<ShippingFormData>>({})
+  const refreshOrders = useRefreshOrders()
+  const { items, clearCart } = useCart()
+  const [address, setAddress] = useState(initialAddress)
+  const [rateId, setRateId] = useState<number>()
+  const [showErrors, setShowErrors] = useState(false)
+  const lastAttempt = useRef({ request: '', key: '' })
 
-  const createOrderMutation = useMutation({
-    mutationFn: createOrder,
-    onSuccess: (order) => {
+  const priced = useDebouncedValue(address)
+  const quote = useQuote({
+    country: priced.country || undefined,
+    state: priced.state.trim(),
+    shipping_rate_id: rateId,
+  })
+  // While this is true, the total on the screen may be for another address or an older price.
+  const isUpdating =
+    quote.isFetching ||
+    quote.isPlaceholderData ||
+    priced.country !== address.country ||
+    priced.state !== address.state
+
+  const lines = getCartLines(items, quote.data)
+  const options = quote.data?.shipping_options ?? []
+  const errors = showErrors ? findAddressErrors(address) : {}
+
+  const placeOrder = useSingleMutation({
+    mutationFn: async (order: NewOrder) => {
+      const { id } = await createOrder(order)
       clearCart()
-      navigate(`/order-confirmation/${order.id}`)
+      // If the payment page can't be opened, the order's own page offers it again.
+      const paymentUrl = await startPayment(id).catch(() => null)
+      return { id, paymentUrl }
     },
-    onError: (error) => {
-      console.error('Failed to create order:', error)
-      showError('Failed to create order. Please try again.')
-    }
+    onSuccess: ({ id, paymentUrl }) => {
+      // First, so that Back from the payment page leads to the order and not to an empty checkout.
+      navigate(`/orders/${id}`, { replace: true })
+      if (paymentUrl) window.location.assign(paymentUrl)
+      else refreshOrders()
+    },
+    // After no answer at all the order may exist and hold the items, which a new quote would call
+    // sold out. The same request again returns that order, so leave everything as it is.
+    onError: (error) => isRefused(error) && quote.refetch(),
   })
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-    const { name, value } = e.target
-    setFormData(prev => ({ ...prev, [name]: value }))
-    
-    // Clear error when user starts typing
-    if (errors[name as keyof ShippingFormData]) {
-      setErrors(prev => ({ ...prev, [name]: undefined }))
-    }
+  const forgetError = () => {
+    if (placeOrder.isError) placeOrder.reset()
   }
 
-  const validateForm = (): boolean => {
-    const newErrors: Partial<ShippingFormData> = {}
-
-    if (!formData.street.trim()) {
-      newErrors.street = 'Street address is required'
+  /** The same key for the same request, so that trying again can't order twice. */
+  const getCheckoutKey = (order: Omit<NewOrder, 'checkout_key'>) => {
+    const request = JSON.stringify(order)
+    if (lastAttempt.current.request !== request) {
+      lastAttempt.current = { request, key: crypto.randomUUID() }
     }
-
-    if (!formData.city.trim()) {
-      newErrors.city = 'City is required'
-    }
-
-    if (!formData.state.trim()) {
-      newErrors.state = 'State is required'
-    }
-
-    if (!formData.zip_code.trim()) {
-      newErrors.zip_code = 'ZIP code is required'
-    }
-
-    if (!formData.country.trim()) {
-      newErrors.country = 'Country is required'
-    }
-
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+    return lastAttempt.current.key
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    
-    if (!validateForm()) {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setShowErrors(true)
+    const invalid = Object.keys(findAddressErrors(address))
+    if (invalid.length > 0) {
+      const fields = Array.from(event.currentTarget.elements) as HTMLInputElement[]
+      fields.find((field) => invalid.includes(field.name))?.focus()
       return
     }
-
-    const orderData = {
-      items: items.map(item => ({
-        product_id: item.id,
-        quantity: item.quantity
-      })),
-      shipping_address: formData as ShippingAddress
+    if (!quote.data || quote.data.shipping_rate_id === null || isUpdating || placeOrder.isPending) {
+      return
     }
-
-    createOrderMutation.mutate(orderData)
+    const order = {
+      items: items.map((item) => ({ product_id: item.id, quantity: item.quantity })),
+      shipping_address: address,
+      shipping_rate_id: quote.data.shipping_rate_id,
+      expected_total: quote.data.total,
+    }
+    placeOrder.mutate({ ...order, checkout_key: getCheckoutKey(order) })
   }
 
-  const handleCancel = () => {
-    navigate('/cart')
+  const renderObstacle = () => {
+    if (isUpdating) return null
+    if (quote.error) {
+      return (
+        <>
+          {getErrorMessage(quote.error, 'We could not work out the total.')}{' '}
+          <button type="button" onClick={() => quote.refetch()} className="text-link">
+            Try again
+          </button>
+        </>
+      )
+    }
+    if (lines.some((line) => line.problem)) {
+      return (
+        <>
+          Some of your items can’t be ordered.{' '}
+          <Link to="/cart" className="text-link">
+            Change your cart
+          </Link>
+        </>
+      )
+    }
+    return address.country && options.length === 0
+      ? `Sorry, we don’t deliver to ${getCountryName(address.country)}.`
+      : null
   }
+  const obstacle = renderObstacle()
 
-  // Note: User check is handled by ProtectedRoute wrapper
+  const getButtonText = () => {
+    if (placeOrder.isPending) return 'One moment…'
+    if (isUpdating) return 'Updating the total…'
+    return quote.data?.shipping_rate_id ? `Pay ${formatPrice(quote.data.total)}` : 'Pay'
+  }
 
   if (items.length === 0) {
+    if (!placeOrder.isIdle) return <Loading message="Opening the payment page…" />
     return (
-      <div className="checkout-page">
-        <div className="checkout-empty">
-          <h1>Your cart is empty</h1>
-          <p>Add some items to your cart before checking out.</p>
-          <button 
-            onClick={() => navigate('/products')}
-            className="checkout-continue-button"
-          >
-            Continue Shopping
-          </button>
-        </div>
+      <div className="empty-state">
+        <h1>Your cart is empty</h1>
+        <Link to="/products" className="button primary">
+          Go to the shop
+        </Link>
       </div>
     )
   }
 
   return (
-    <div className="checkout-page">
-      <div className="checkout-header">
-        <h1 className="checkout-title">Checkout</h1>
-        <button 
-          onClick={handleCancel}
-          className="checkout-cancel-button"
-        >
-          Back to Cart
-        </button>
+    <div className="page">
+      <PageTitle>Checkout</PageTitle>
+      <div className="page-header">
+        <h1>Checkout</h1>
+        <Link to="/cart" className="text-link">
+          Back to cart
+        </Link>
       </div>
 
-      <div className="checkout-layout">
-        {/* Order Summary */}
-        <div className="checkout-summary">
-          <h2 className="checkout-summary-title">Order Summary</h2>
-          
-          <div className="checkout-items">
-            {items.map((item) => (
-              <div key={item.id} className="checkout-item">
-                <img
-                  src={item.image || 'https://via.placeholder.com/60'}
-                  alt={item.name}
-                  className="checkout-item-image"
-                />
-                <div className="checkout-item-details">
-                  <h3 className="checkout-item-name">{item.name}</h3>
-                  <p className="checkout-item-price">${item.price.toFixed(2)}</p>
-                  <p className="checkout-item-quantity">Qty: {item.quantity}</p>
-                </div>
-                <div className="checkout-item-total">
-                  ${(item.price * item.quantity).toFixed(2)}
-                </div>
-              </div>
-            ))}
-          </div>
+      <form onSubmit={handleSubmit} className="checkout-layout" noValidate>
+        {/* Nothing may change while the order is on its way, or it would not match the screen. */}
+        <fieldset disabled={placeOrder.isPending} className="card checkout-delivery">
+          <h2 className="card-title">Delivery address</h2>
+          <AddressFields
+            address={address}
+            errors={errors}
+            countries={countries}
+            onChange={(changes) => {
+              const changed = { ...address, ...changes }
+              setAddress(changed)
+              onAddressChange(changed)
+              forgetError()
+            }}
+          />
+          {options.length > 0 && (
+            <DeliveryOptions
+              options={options}
+              selectedId={
+                options.find((option) => option.id === rateId)?.id ??
+                quote.data?.shipping_rate_id ??
+                null
+              }
+              onSelect={(id) => {
+                setRateId(id)
+                forgetError()
+              }}
+            />
+          )}
+        </fieldset>
 
-          <div className="checkout-totals">
-            <div className="checkout-total-line">
-              <span>Subtotal</span>
-              <span>${getTotalPrice().toFixed(2)}</span>
-            </div>
-            <div className="checkout-total-line">
-              <span>Shipping</span>
-              <span>Calculated at checkout</span>
-            </div>
-            <div className="checkout-total-line">
-              <span>Tax</span>
-              <span>Calculated at checkout</span>
-            </div>
-            <div className="checkout-total-divider">
-              <div className="checkout-total-final">
-                <span>Total</span>
-                <span>${getTotalPrice().toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Shipping Form */}
-        <div className="checkout-form-container">
-          <form onSubmit={handleSubmit} className="checkout-form">
-            <h2 className="checkout-form-title">Shipping Address</h2>
-            
-            <div className="form-group">
-              <label htmlFor="street" className="form-label">
-                Street Address *
-              </label>
-              <input
-                type="text"
-                id="street"
-                name="street"
-                value={formData.street}
-                onChange={handleInputChange}
-                className={`form-input ${errors.street ? 'error' : ''}`}
-                placeholder="123 Main Street"
-              />
-              {errors.street && <span className="form-error">{errors.street}</span>}
-            </div>
-
-            <div className="form-row">
-              <div className="form-group">
-                <label htmlFor="city" className="form-label">
-                  City *
-                </label>
-                <input
-                  type="text"
-                  id="city"
-                  name="city"
-                  value={formData.city}
-                  onChange={handleInputChange}
-                  className={`form-input ${errors.city ? 'error' : ''}`}
-                  placeholder="New York"
-                />
-                {errors.city && <span className="form-error">{errors.city}</span>}
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="state" className="form-label">
-                  State *
-                </label>
-                <input
-                  type="text"
-                  id="state"
-                  name="state"
-                  value={formData.state}
-                  onChange={handleInputChange}
-                  className={`form-input ${errors.state ? 'error' : ''}`}
-                  placeholder="NY"
-                />
-                {errors.state && <span className="form-error">{errors.state}</span>}
-              </div>
-            </div>
-
-            <div className="form-row">
-              <div className="form-group">
-                <label htmlFor="zip_code" className="form-label">
-                  ZIP Code *
-                </label>
-                <input
-                  type="text"
-                  id="zip_code"
-                  name="zip_code"
-                  value={formData.zip_code}
-                  onChange={handleInputChange}
-                  className={`form-input ${errors.zip_code ? 'error' : ''}`}
-                  placeholder="10001"
-                />
-                {errors.zip_code && <span className="form-error">{errors.zip_code}</span>}
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="country" className="form-label">
-                  Country *
-                </label>
-                <input
-                  type="text"
-                  id="country"
-                  name="country"
-                  value={formData.country}
-                  onChange={handleInputChange}
-                  className={`form-input ${errors.country ? 'error' : ''}`}
-                  placeholder="United States"
-                />
-                {errors.country && <span className="form-error">{errors.country}</span>}
-              </div>
-            </div>
-
-            <div className="checkout-actions">
-              <button
-                type="button"
-                onClick={handleCancel}
-                className="checkout-button cancel-button"
-              >
-                Back to Cart
-              </button>
-              <button
-                type="submit"
-                disabled={createOrderMutation.isPending}
-                className="checkout-button submit-button"
-              >
-                {createOrderMutation.isPending ? 'Placing Order...' : 'Place Order'}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+        <section className="card checkout-summary">
+          <h2 className="card-title">Your order</h2>
+          <ItemList items={lines} />
+          <OrderSummary
+            subtotal={quote.data?.subtotal ?? getSubtotal(lines)}
+            shipping_amount={quote.data?.shipping_amount ?? null}
+            tax_amount={quote.data?.tax_amount ?? null}
+            total_amount={quote.data?.total ?? getSubtotal(lines)}
+            unknownText="–"
+          />
+          <div role="status">{obstacle && <p className="form-error">{obstacle}</p>}</div>
+          <FormError error={placeOrder.error} fallback="Something went wrong. Please try again." />
+          <button
+            type="submit"
+            disabled={isUpdating || placeOrder.isPending || obstacle !== null}
+            className="button primary block"
+          >
+            {getButtonText()}
+          </button>
+        </section>
+      </form>
     </div>
   )
 }
 
-export default CheckoutPage
+export default function CheckoutPage() {
+  const { user } = useAuth()
+  const { typedAddress, setTypedAddress } = useCart()
+  const config = useShopConfig()
+  const orders = useOrders()
+
+  if (config.isPending || orders.isPending) return <Loading />
+  if (!config.data) {
+    return (
+      <RetryError
+        title="Could not open the checkout"
+        query={config}
+        message="Your cart is kept. Please try again in a moment."
+      />
+    )
+  }
+
+  const { payments, countries } = config.data
+  if (payments === 'off' || countries.length === 0) {
+    return (
+      <div className="empty-state">
+        <h1>We are not taking orders right now</h1>
+        <p>Your cart is kept, so you can finish later.</p>
+        <Link to="/cart" className="button primary">
+          Back to cart
+        </Link>
+      </div>
+    )
+  }
+
+  const lastAddress = orders.data?.items[0]?.shipping_address
+  // Never what someone else typed on this browser.
+  const typed = typedAddress?.userId === user?.id ? typedAddress?.address : undefined
+  return (
+    <CheckoutForm
+      initialAddress={typed ?? getInitialAddress(user, lastAddress, countries)}
+      onAddressChange={(address) => setTypedAddress({ userId: user?.id, address })}
+      countries={countries}
+    />
+  )
+}

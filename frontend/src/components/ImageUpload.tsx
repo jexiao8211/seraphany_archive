@@ -1,339 +1,205 @@
-/**
- * ImageUpload Component - Drag and drop file upload with preview and image reordering
- */
-import React, { useState, useRef, useCallback } from 'react'
+import { useRef, useState } from 'react'
+import type { ChangeEvent, Dispatch, DragEvent, SetStateAction } from 'react'
+import { flushSync } from 'react-dom'
+import { IMAGE_TYPES, MAX_FILE_SIZE_MB, MAX_IMAGES_PER_PRODUCT } from '../config/constants'
 import { uploadProductImages } from '../services/api'
-import { MAX_FILE_SIZE, ALLOWED_IMAGE_TYPES, MAX_FILES_PER_UPLOAD } from '../config/constants'
-import { getImageUrl } from '../hooks/useImageUrl'
-import { useToast } from '../contexts/ToastContext'
+import { getErrorMessage } from '../utils/errors'
+import { getThumbnailUrl } from '../utils/images'
+import { ChevronLeftIcon, ChevronRightIcon } from './icons'
 
 interface ImageUploadProps {
-  onImagesChange: (imagePaths: string[]) => void
-  existingImages?: string[]
-  maxFiles?: number
-  className?: string
+  images: string[]
+  setImages: Dispatch<SetStateAction<string[]>>
+  isUploading: boolean
+  setIsUploading: (isUploading: boolean) => void
 }
 
-interface UploadedFile {
-  file: File
-  preview: string
-  uploading: boolean
-  error?: string
+function findProblem(file: File): string | null {
+  if (!IMAGE_TYPES.includes(file.type)) return `${file.name} is not a JPG, PNG or WebP image.`
+  if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+    return `${file.name} is larger than ${MAX_FILE_SIZE_MB} MB.`
+  }
+  return null
 }
 
-const ImageUpload: React.FC<ImageUploadProps> = ({
-  onImagesChange,
-  existingImages = [],
-  maxFiles = MAX_FILES_PER_UPLOAD,
-  className = ''
-}) => {
-  const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([])
-  const [dragActive, setDragActive] = useState(false)
-  const [uploading, setUploading] = useState(false)
+/** Uploads photos as soon as they are picked or dropped, and lets them be reordered and removed. */
+export default function ImageUpload({
+  images,
+  setImages,
+  isUploading,
+  setIsUploading,
+}: ImageUploadProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [problems, setProblems] = useState<string[]>([])
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const { showError, showWarning } = useToast()
+  const [dropIndex, setDropIndex] = useState<number | null>(null)
 
-  // Handle drag events
-  const handleDrag = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true)
-    } else if (e.type === 'dragleave') {
-      setDragActive(false)
-    }
-  }, [])
+  const upload = async (files: File[]) => {
+    if (files.length === 0 || isUploading) return
 
-  // Handle file selection
-  const handleFiles = useCallback((files: File[]) => {
-    const validFiles: File[] = []
-    const errors: string[] = []
-
-    files.forEach(file => {
-      // Validate file type
-      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-        errors.push(`${file.name}: Invalid file type. Only JPG, PNG, and WebP are allowed.`)
-        return
-      }
-
-      // Validate file size
-      if (file.size > MAX_FILE_SIZE) {
-        errors.push(`${file.name}: File too large. Maximum size is ${MAX_FILE_SIZE / (1024 * 1024)}MB.`)
-        return
-      }
-
-      validFiles.push(file)
-    })
-
-    if (validFiles.length === 0) {
-      showError(errors.join('. '))
+    const found = files.map(findProblem).filter((problem) => problem !== null)
+    const valid = files.filter((file) => findProblem(file) === null)
+    if (images.length + valid.length > MAX_IMAGES_PER_PRODUCT) {
+      setProblems([`A product can have at most ${MAX_IMAGES_PER_PRODUCT} photos.`])
       return
     }
 
-    if (errors.length > 0) {
-      showWarning(errors.join('. '))
-    }
-
-    // Check total file limit using functional update to get current state
-    setUploadedFiles(prev => {
-      const totalFiles = prev.length + validFiles.length
-      if (totalFiles > maxFiles) {
-        showWarning(`Maximum ${maxFiles} files allowed.`)
-        return prev
+    setProblems([])
+    if (valid.length > 0) {
+      setIsUploading(true)
+      try {
+        const result = await uploadProductImages(valid)
+        setImages((current) => [...current, ...result.uploaded_paths])
+        found.push(...result.errors)
+      } catch (error) {
+        found.push(getErrorMessage(error, 'Upload failed. Please try again.'))
+      } finally {
+        setIsUploading(false)
       }
+    }
+    setProblems(found)
+  }
 
-      // Create preview objects
-      const newFiles: UploadedFile[] = validFiles.map(file => ({
-        file,
-        preview: URL.createObjectURL(file),
-        uploading: false
-      }))
+  const handlePick = (event: ChangeEvent<HTMLInputElement>) => {
+    upload(Array.from(event.target.files ?? []))
+    event.target.value = '' // so that picking the same file again still counts as a change
+  }
 
-      return [...prev, ...newFiles]
+  const handleFileDrop = (event: DragEvent) => {
+    event.preventDefault()
+    setIsDraggingFile(false)
+    upload(Array.from(event.dataTransfer.files))
+  }
+
+  const movePhoto = (from: number, to: number) =>
+    setImages((current) => {
+      const reordered = [...current]
+      const [moved] = reordered.splice(from, 1)
+      reordered.splice(to, 0, moved)
+      return reordered
     })
-  }, [maxFiles])
 
-  const handleFileDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    setDragActive(false)
-
-    // Only handle file drops (not image reordering)
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFiles(Array.from(e.dataTransfer.files))
-    }
-  }, [handleFiles])
-
-  // Handle file input change
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      handleFiles(Array.from(e.target.files))
-    }
+  const handleMoveClick = (button: HTMLButtonElement, from: number, to: number) => {
+    if (to < 0 || to >= images.length) return
+    // The browser drops the focus when an element moves. Put it back, to allow pressing again.
+    flushSync(() => movePhoto(from, to))
+    button.focus()
   }
 
-  // Remove file from list
-  const removeFile = (index: number) => {
-    setUploadedFiles(prev => {
-      const newFiles = prev.filter((_, i) => i !== index)
-      return newFiles
-    })
+  const handleRemove = (index: number) => {
+    setImages((current) => current.filter((_, i) => i !== index))
+    inputRef.current?.focus()
   }
 
-  // Remove existing image
-  const removeExistingImage = (index: number) => {
-    const newExistingImages = existingImages.filter((_, i) => i !== index)
-    onImagesChange(newExistingImages)
-  }
-
-  // Handle drag start for reordering
-  const handleDragStart = (index: number) => {
-    setDraggedIndex(index)
-  }
-
-  // Handle drag over for reordering
-  const handleDragOver = (e: React.DragEvent, index: number) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (draggedIndex !== null && draggedIndex !== index) {
-      setDragOverIndex(index)
-    }
-  }
-
-  // Handle drag leave for reordering
-  const handleDragLeave = () => {
-    setDragOverIndex(null)
-  }
-
-  // Handle drop for reordering
-  const handleImageReorderDrop = (e: React.DragEvent, dropIndex: number) => {
-    e.preventDefault()
-    e.stopPropagation()
-    
-    if (draggedIndex === null || draggedIndex === dropIndex) {
-      setDraggedIndex(null)
-      setDragOverIndex(null)
-      return
-    }
-
-    const newImages = [...existingImages]
-    const draggedImage = newImages[draggedIndex]
-    
-    // Remove the dragged item
-    newImages.splice(draggedIndex, 1)
-    
-    // Insert at new position
-    newImages.splice(dropIndex, 0, draggedImage)
-    
-    onImagesChange(newImages)
+  const endReorder = () => {
     setDraggedIndex(null)
-    setDragOverIndex(null)
+    setDropIndex(null)
   }
 
-  // Handle drag end for reordering
-  const handleDragEnd = () => {
-    setDraggedIndex(null)
-    setDragOverIndex(null)
-  }
-
-  // Upload files
-  const uploadFiles = async () => {
-    if (uploadedFiles.length === 0) {
-      onImagesChange([...existingImages])
-      return
-    }
-
-    setUploading(true)
-    try {
-      const filesToUpload = uploadedFiles.map(uf => uf.file)
-      const response = await uploadProductImages(filesToUpload)
-      
-      // Combine existing images with new uploads
-      const allImages = [...existingImages, ...response.uploaded_paths]
-      onImagesChange(allImages)
-      
-      // Clear uploaded files
-      setUploadedFiles([])
-      
-      if (response.errors && response.errors.length > 0) {
-        showWarning(`Some uploads failed: ${response.errors.join('. ')}`)
-      }
-    } catch (error) {
-      console.error('Upload failed:', error)
-      showError('Upload failed. Please try again.')
-    } finally {
-      setUploading(false)
-    }
-  }
-
-  // Trigger file input
-  const triggerFileInput = () => {
-    fileInputRef.current?.click()
+  const handleReorderDrop = (event: DragEvent, targetIndex: number) => {
+    event.preventDefault()
+    if (draggedIndex !== null) movePhoto(draggedIndex, targetIndex)
+    endReorder()
   }
 
   return (
-    <div className={`image-upload ${className}`}>
-      <div className="image-upload-section">
-        <h3 className="image-upload-title">Product Images</h3>
-        
-        {/* Existing Images */}
-        {existingImages.length > 0 && (
-          <div className="existing-images">
-            <h4>Current Images (drag to reorder):</h4>
-            <div className="image-preview-grid">
-              {existingImages.map((imagePath, index) => (
-                <div
-                  key={index}
-                  className={`image-preview-item ${draggedIndex === index ? 'dragging' : ''} ${dragOverIndex === index ? 'drag-over' : ''}`}
-                  draggable
-                  onDragStart={() => handleDragStart(index)}
-                  onDragOver={(e) => handleDragOver(e, index)}
-                  onDragLeave={handleDragLeave}
-                  onDrop={(e) => handleImageReorderDrop(e, index)}
-                  onDragEnd={handleDragEnd}
-                >
-                  <div className="drag-handle" title="Drag to reorder">
-                    ⋮⋮
-                  </div>
-                  <img 
-                    src={getImageUrl(imagePath)}
-                    alt={`Product ${index + 1}`}
-                    className="image-preview"
-                    draggable={false}
-                  />
+    <fieldset>
+      <legend className="form-label">Photos</legend>
+
+      {images.length > 0 && (
+        <>
+          <p className="form-hint">The first one is the main photo.</p>
+          <ul className="image-preview-grid">
+            {images.map((image, index) => (
+              <li
+                key={image}
+                className={[
+                  'image-preview',
+                  index === draggedIndex && 'dragging',
+                  index === dropIndex && 'drop-target',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                draggable
+                onDragStart={() => setDraggedIndex(index)}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  if (draggedIndex !== null && draggedIndex !== index) setDropIndex(index)
+                }}
+                onDragLeave={() => setDropIndex(null)}
+                onDrop={(event) => handleReorderDrop(event, index)}
+                onDragEnd={endReorder}
+              >
+                <img src={getThumbnailUrl(image)} alt={`Photo ${index + 1}`} draggable={false} />
+                <div className="image-preview-actions">
                   <button
                     type="button"
-                    onClick={() => removeExistingImage(index)}
-                    className="remove-image-btn"
-                    title="Remove image"
+                    onClick={(event) => handleMoveClick(event.currentTarget, index, index - 1)}
+                    aria-disabled={index === 0}
+                    aria-label={`Move photo ${index + 1} left`}
+                  >
+                    <ChevronLeftIcon />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => handleMoveClick(event.currentTarget, index, index + 1)}
+                    aria-disabled={index === images.length - 1}
+                    aria-label={`Move photo ${index + 1} right`}
+                  >
+                    <ChevronRightIcon />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemove(index)}
+                    aria-label={`Remove photo ${index + 1}`}
                   >
                     ×
                   </button>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
-        {/* Upload Area */}
-        <div
-          className={`upload-area ${dragActive ? 'drag-active' : ''}`}
-          onDragEnter={handleDrag}
-          onDragLeave={handleDrag}
-          onDragOver={handleDrag}
-          onDrop={handleFileDrop}
-        >
-          <div className="upload-content">
-            <div className="upload-icon">📁</div>
-            <p className="upload-text">
-              Drag and drop images here, or{' '}
-              <button
-                type="button"
-                onClick={triggerFileInput}
-                className="upload-link"
-              >
-                browse files
-              </button>
-            </p>
-            <p className="upload-hint">
-              Supports JPG, PNG, WebP up to 5MB each
-            </p>
-          </div>
-        </div>
-
-        {/* Hidden file input */}
+      <label
+        className={`upload-area ${isDraggingFile ? 'drag-active' : ''}`}
+        onDragOver={(event) => {
+          event.preventDefault()
+          setIsDraggingFile(true)
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={handleFileDrop}
+      >
         <input
-          ref={fileInputRef}
+          ref={inputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/jpg,image/png,image/webp"
-          onChange={handleFileInputChange}
-          className="hidden-file-input"
+          accept={IMAGE_TYPES.join(',')}
+          onChange={handlePick}
+          disabled={isUploading}
+          className="visually-hidden"
         />
+        <span>
+          {isUploading ? (
+            'Uploading...'
+          ) : (
+            <>
+              Drop photos here, or <span className="upload-link">choose files</span>
+            </>
+          )}
+        </span>
+        <span className="form-hint">JPG, PNG or WebP, up to {MAX_FILE_SIZE_MB} MB each</span>
+      </label>
 
-        {/* Uploaded Files Preview */}
-        {uploadedFiles.length > 0 && (
-          <div className="uploaded-files">
-            <h4>Files to Upload:</h4>
-            <div className="image-preview-grid">
-              {uploadedFiles.map((uploadedFile, index) => (
-                <div key={index} className="image-preview-item">
-                  <img 
-                    src={uploadedFile.preview}
-                    alt={`Upload ${index + 1}`}
-                    className="image-preview"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeFile(index)}
-                    className="remove-image-btn"
-                    title="Remove file"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Upload Button */}
-        {uploadedFiles.length > 0 && (
-          <div className="upload-actions">
-            <button
-              type="button"
-              onClick={uploadFiles}
-              disabled={uploading}
-              className="upload-button"
-            >
-              {uploading ? 'Uploading...' : `Upload ${uploadedFiles.length} file(s)`}
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+      {problems.length > 0 && (
+        <ul className="form-error upload-problems" role="alert">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+    </fieldset>
   )
 }
-
-export default ImageUpload

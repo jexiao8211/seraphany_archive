@@ -1,289 +1,142 @@
-/**
- * Header component with navigation
- * Desktop: Announcement bar, icon row, nav links row
- * Mobile: Hamburger menu, logo, search/cart icons
- */
-import React, { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import SearchDropdown from './SearchDropdown'
+import { BagIcon, SearchIcon, UserIcon } from './icons'
+import SearchBox from './SearchBox'
 
-const Header: React.FC = () => {
-  const { user, logout } = useAuth()
-  const { getItemCount } = useCart()
-  const navigate = useNavigate()
-  const [searchQuery, setSearchQuery] = useState('')
-  const [isSearchOpen, setIsSearchOpen] = useState(false)
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [isSearchExpanded, setIsSearchExpanded] = useState(false)
-  const searchRef = useRef<HTMLDivElement>(null)
-  const mobileSearchRef = useRef<HTMLDivElement>(null)
-  const mobileMenuRef = useRef<HTMLDivElement>(null)
+const NAV_LINKS = [
+  { to: '/products', label: 'Shop' },
+  { to: '/rentals', label: 'Rentals' },
+  { to: '/appointments', label: 'Showroom' },
+  { to: '/about', label: 'About' },
+]
 
-  const handleLogout = () => {
-    logout()
-    setIsMobileMenuOpen(false)
+export default function Header() {
+  const { user } = useAuth()
+  const { itemCount } = useCart()
+  const location = useLocation()
+  const headerRef = useRef<HTMLElement>(null)
+  const [openPanel, setOpenPanel] = useState<'menu' | 'search' | null>(null)
+
+  const closePanel = () => setOpenPanel(null)
+  const togglePanel = (panel: 'menu' | 'search') =>
+    setOpenPanel((current) => (current === panel ? null : panel))
+
+  useEffect(closePanel, [location])
+
+  // Closing without choosing anything goes back to the button that opened the panel. There are two
+  // search buttons, one of them hidden, and a hidden one ignores this.
+  const dismissPanel = () => {
+    headerRef.current
+      ?.querySelectorAll<HTMLElement>('[aria-expanded="true"]')
+      .forEach((button) => button.focus())
+    closePanel()
   }
 
-  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchQuery(e.target.value)
-    setIsSearchOpen(e.target.value.length > 0)
-  }
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (searchQuery.trim()) {
-      navigate(`/products?search=${encodeURIComponent(searchQuery)}`)
-      setIsSearchOpen(false)
-      setSearchQuery('')
-      setIsSearchExpanded(false)
-    }
-  }
-
-  const handleSearchClose = () => {
-    setIsSearchOpen(false)
-  }
-
-  const toggleMobileMenu = () => {
-    setIsMobileMenuOpen(!isMobileMenuOpen)
-  }
-
-  const closeMobileMenu = () => {
-    setIsMobileMenuOpen(false)
-  }
-
-  // Close dropdowns when clicking outside
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      const target = event.target as Node
-      // Check if click is outside both desktop and mobile search containers
-      const isOutsideDesktopSearch = searchRef.current && !searchRef.current.contains(target)
-      const isOutsideMobileSearch = mobileSearchRef.current && !mobileSearchRef.current.contains(target)
-      
-      // Only close if click is outside BOTH search areas (or if one doesn't exist)
-      if (isOutsideDesktopSearch && (!mobileSearchRef.current || isOutsideMobileSearch)) {
-        setIsSearchOpen(false)
-        setIsSearchExpanded(false)
-      }
-      
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(target)) {
-        setIsMobileMenuOpen(false)
-      }
+    const handleMouseDown = (event: MouseEvent) => {
+      if (!headerRef.current?.contains(event.target as Node)) closePanel()
     }
-
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+    document.addEventListener('mousedown', handleMouseDown)
+    return () => document.removeEventListener('mousedown', handleMouseDown)
   }, [])
 
-  // Close mobile menu on route change
-  useEffect(() => {
-    setIsMobileMenuOpen(false)
-  }, [navigate])
+  // Logging out is on the account page.
+  const account = user
+    ? { to: '/account', label: 'Your account' }
+    : { to: '/login', label: 'Log in' }
+  const accountLinks = [
+    ...(user ? [{ to: '/orders', label: 'Orders' }] : []),
+    ...(user?.is_admin ? [{ to: '/admin', label: 'Admin' }] : []),
+  ]
+
+  const renderSearchButton = (className: string) => (
+    <button
+      className={`header-icon-btn ${className}`}
+      onClick={() => togglePanel('search')}
+      aria-label="Search"
+      aria-expanded={openPanel === 'search'}
+    >
+      <SearchIcon />
+    </button>
+  )
 
   return (
-    <header className="header">
-      {/* Main Header */}
+    <header
+      className="header"
+      ref={headerRef}
+      onKeyDown={(event) => event.key === 'Escape' && dismissPanel()}
+    >
       <div className="header-main">
         <div className="header-container">
-          {/* Mobile Menu Button */}
-          <button 
+          <button
             className="header-mobile-menu-btn"
-            onClick={toggleMobileMenu}
+            onClick={() => togglePanel('menu')}
             aria-label="Menu"
-            aria-expanded={isMobileMenuOpen}
+            aria-expanded={openPanel === 'menu'}
           >
-            <span className={`hamburger ${isMobileMenuOpen ? 'open' : ''}`}>
-              <span></span>
-              <span></span>
-              <span></span>
+            <span className={`hamburger ${openPanel === 'menu' ? 'open' : ''}`}>
+              <span />
+              <span />
+              <span />
             </span>
           </button>
 
-          {/* Left - Search (Desktop) */}
-          <div className="header-left">
-            <div className="header-search-wrapper" ref={searchRef}>
-              <button 
-                className="header-icon-btn"
-                onClick={() => setIsSearchExpanded(!isSearchExpanded)}
-                aria-label="Search"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <circle cx="11" cy="11" r="8"/>
-                  <path d="m21 21-4.35-4.35"/>
-                </svg>
-              </button>
-              {isSearchExpanded && (
-                <form onSubmit={handleSearchSubmit} className="header-search-form">
-                  <input
-                    type="text"
-                    placeholder="Search..."
-                    value={searchQuery}
-                    onChange={handleSearchChange}
-                    onFocus={() => searchQuery.length > 0 && setIsSearchOpen(true)}
-                    className="header-search-input"
-                    autoFocus
-                  />
-                </form>
-              )}
-              <SearchDropdown
-                searchQuery={searchQuery}
-                isOpen={isSearchOpen}
-                onClose={handleSearchClose}
-              />
-            </div>
-          </div>
+          <div className="header-left">{renderSearchButton('')}</div>
 
-          {/* Center - Logo */}
           <Link to="/" className="header-logo">
-            <img 
-              src="/logo.png" 
-              alt="Seraphany Archive" 
-              className="header-logo-image"
-            />
+            <img src="/logo.png" alt="Seraphany Archive" className="header-logo-image" />
           </Link>
 
-          {/* Right - Icons */}
           <div className="header-right">
-            {/* Mobile Search Icon */}
-            <button 
-              className="header-icon-btn header-mobile-search"
-              onClick={() => setIsSearchExpanded(!isSearchExpanded)}
-              aria-label="Search"
+            {renderSearchButton('header-mobile-search')}
+            <Link
+              to={account.to}
+              className="header-icon-btn header-desktop-only"
+              aria-label={account.label}
+              title={account.label}
             >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <circle cx="11" cy="11" r="8"/>
-                <path d="m21 21-4.35-4.35"/>
-              </svg>
-            </button>
-
-            {/* Login Icon (Desktop) */}
-            {user ? (
-              <button
-                onClick={handleLogout}
-                className="header-icon-btn header-desktop-only"
-                aria-label="Log out"
-                title="Log out"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                  <polyline points="16,17 21,12 16,7"/>
-                  <line x1="21" y1="12" x2="9" y2="12"/>
-                </svg>
-              </button>
-            ) : (
-              <Link to="/login" className="header-icon-btn header-desktop-only" aria-label="Log in">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                  <circle cx="12" cy="7" r="4"/>
-                </svg>
-              </Link>
-            )}
-
-            {/* Cart Icon */}
+              <UserIcon />
+            </Link>
             <Link to="/cart" className="header-icon-btn header-cart-btn" aria-label="Cart">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/>
-                <line x1="3" y1="6" x2="21" y2="6"/>
-                <path d="M16 10a4 4 0 0 1-8 0"/>
-              </svg>
-              {getItemCount() > 0 && (
-                <span className="header-cart-badge">{getItemCount()}</span>
-              )}
+              <BagIcon />
+              {itemCount > 0 && <span className="header-cart-badge">{itemCount}</span>}
             </Link>
           </div>
         </div>
 
-        {/* Mobile Search Bar (when expanded) */}
-        {isSearchExpanded && (
-          <div className="header-mobile-search-bar" ref={mobileSearchRef}>
-            <form onSubmit={handleSearchSubmit} className="header-search-form-mobile">
-              <input
-                type="text"
-                placeholder="Search..."
-                value={searchQuery}
-                onChange={handleSearchChange}
-                className="header-search-input-mobile"
-                autoFocus
-              />
-              <button type="button" onClick={() => setIsSearchExpanded(false)} className="header-search-close">
-                ✕
-              </button>
-            </form>
-            <SearchDropdown
-              searchQuery={searchQuery}
-              isOpen={isSearchOpen}
-              onClose={handleSearchClose}
-            />
-          </div>
-        )}
+        {openPanel === 'search' && <SearchBox onNavigate={closePanel} onDismiss={dismissPanel} />}
       </div>
 
-      {/* Desktop Navigation Links */}
-      <nav className="header-nav-desktop">
-        <div className="header-nav-links">
-          <Link to="/products" className="header-nav-link">Shop</Link>
-          <Link to="/rentals" className="header-nav-link">Rentals</Link>
-          <Link to="/appointments" className="header-nav-link">Showroom</Link>
-          <Link to="/about" className="header-nav-link">About</Link>
-          {user && (
-            <Link to="/orders" className="header-nav-link">Orders</Link>
-          )}
-          {user?.is_admin && (
-            <Link to="/admin/products" className="header-nav-link">Admin</Link>
-          )}
-        </div>
+      <nav className="header-nav-desktop" aria-label="Main">
+        {[...NAV_LINKS, ...accountLinks].map(({ to, label }) => (
+          <Link key={to} to={to} className="header-nav-link">
+            {label}
+          </Link>
+        ))}
       </nav>
 
-      {/* Mobile Menu Dropdown */}
-      <div 
-        ref={mobileMenuRef}
-        className={`header-mobile-menu ${isMobileMenuOpen ? 'open' : ''}`}
+      <nav
+        className={`header-mobile-menu ${openPanel === 'menu' ? 'open' : ''}`}
+        aria-label="Mobile"
       >
-        <nav className="mobile-menu-nav">
-          <Link to="/products" className="mobile-menu-link" onClick={closeMobileMenu}>
-            Shop
+        {NAV_LINKS.map(({ to, label }) => (
+          <Link key={to} to={to} className="mobile-menu-link">
+            {label}
           </Link>
-          <Link to="/rentals" className="mobile-menu-link" onClick={closeMobileMenu}>
-            Rentals
+        ))}
+        <div className="mobile-menu-divider" />
+        {accountLinks.map(({ to, label }) => (
+          <Link key={to} to={to} className="mobile-menu-link">
+            {label}
           </Link>
-          <Link to="/appointments" className="mobile-menu-link" onClick={closeMobileMenu}>
-            Showroom Appointments
-          </Link>
-          <Link to="/about" className="mobile-menu-link" onClick={closeMobileMenu}>
-            About
-          </Link>
-          
-          <div className="mobile-menu-divider"></div>
-          
-          {user ? (
-            <>
-              <Link to="/orders" className="mobile-menu-link" onClick={closeMobileMenu}>
-                Orders
-              </Link>
-              {user.is_admin && (
-                <Link to="/admin/products" className="mobile-menu-link" onClick={closeMobileMenu}>
-                  Admin
-                </Link>
-              )}
-              <button onClick={handleLogout} className="mobile-menu-link mobile-menu-button">
-                Log out
-              </button>
-            </>
-          ) : (
-            <Link to="/login" className="mobile-menu-link" onClick={closeMobileMenu}>
-              Log in
-            </Link>
-          )}
-        </nav>
-      </div>
-
-      {/* Mobile Menu Overlay */}
-      {isMobileMenuOpen && (
-        <div className="header-overlay" onClick={closeMobileMenu}></div>
-      )}
+        ))}
+        <Link to={account.to} className="mobile-menu-link">
+          {account.label}
+        </Link>
+      </nav>
+      {openPanel === 'menu' && <div className="header-overlay" onClick={closePanel} />}
     </header>
   )
 }
-
-export default Header

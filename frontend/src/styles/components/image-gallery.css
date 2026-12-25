@@ -1,156 +1,89 @@
-/**
- * Image Gallery Component Styles
- * Handles main image display, thumbnails, and navigation arrows
- * Mobile: Carousel mode with swipe support
- * Desktop: Stacked vertical gallery
- */
-
 .image-gallery {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
+  position: relative;
+  min-width: 0;
 }
 
-.main-image-container {
-  position: relative;
-  width: 100%;
-  background-color: var(--color-bg-secondary);
+.gallery-track {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xl);
+}
+
+.gallery-slide {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 400px;
-}
-
-.main-image {
-  width: 100%;
-  height: auto;
-  max-width: 100%;
-  object-fit: contain;
-  display: block;
-}
-
-/* ==================== Carousel Styles (Mobile Only) ==================== */
-.image-gallery-carousel {
-  gap: 0;
-}
-
-.carousel-container {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
   background-color: var(--color-bg-secondary);
 }
 
-.carousel-track {
-  display: flex;
-  transition: transform 0.3s ease-in-out;
-  will-change: transform;
+.gallery-slide img {
+  width: 100%;
 }
 
-.carousel-slide {
-  min-width: 100%;
-  flex-shrink: 0;
+.gallery-controls {
+  display: none;
 }
 
-.carousel-slide .main-image-container {
-  min-height: 300px;
-}
-
-/* Navigation Arrows */
-.carousel-arrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  background-color: rgba(255, 255, 255, 0.9);
-  border: 1px solid var(--color-border);
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 10;
-  transition: all 0.2s ease;
-  color: var(--color-text-primary);
-}
-
-.carousel-arrow:hover {
-  background-color: var(--color-bg-primary);
-  opacity: 0.9;
-}
-
-.carousel-arrow:active {
-  opacity: 0.7;
-}
-
-.carousel-arrow-left {
-  left: var(--spacing-sm);
-}
-
-.carousel-arrow-right {
-  right: var(--spacing-sm);
-}
-
-/* Dot Indicators */
-.carousel-dots {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-md);
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 10;
-}
-
-.carousel-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 1px solid var(--color-border);
-  background-color: rgba(255, 255, 255, 0.5);
-  cursor: pointer;
-  transition: all 0.2s ease;
-  padding: 0;
-}
-
-.carousel-dot:hover {
-  background-color: rgba(255, 255, 255, 0.8);
-  transform: scale(1.2);
-}
-
-.carousel-dot.active {
-  background-color: var(--color-text-primary);
-  border-color: var(--color-text-primary);
-  width: 10px;
-  height: 10px;
-}
-
-/* Desktop: Keep stacked vertical layout */
-@media (min-width: 769px) {
-  .image-gallery-carousel {
-    gap: 2rem;
+/* On phones the photos become one row that is swiped sideways. */
+@media (max-width: 767px) {
+  .gallery-track {
+    flex-direction: row;
+    gap: 0;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
   }
 
-  .carousel-container {
-    overflow: visible;
+  .gallery-slide {
+    flex: 0 0 100%;
+    min-height: 300px;
+    scroll-snap-align: start;
   }
 
-  .carousel-track {
-    flex-direction: column;
-    transform: none !important;
+  .gallery-controls {
+    display: block;
   }
 
-  .carousel-slide {
-    min-width: auto;
+  .gallery-arrow {
+    position: absolute;
+    top: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--color-border);
+    background-color: rgb(255 255 255 / 0.9);
+    transform: translateY(-50%);
   }
 
-  .carousel-arrow,
-  .carousel-dots {
-    display: none;
+  .gallery-arrow.left {
+    left: var(--spacing-sm);
+  }
+
+  .gallery-arrow.right {
+    right: var(--spacing-sm);
+  }
+
+  .gallery-dots {
+    position: absolute;
+    bottom: var(--spacing-md);
+    left: 50%;
+    display: flex;
+    gap: var(--spacing-sm);
+    transform: translateX(-50%);
+  }
+
+  .gallery-dot {
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--color-text-primary);
+    border-radius: 50%;
+    background-color: rgb(255 255 255 / 0.7);
+  }
+
+  .gallery-dot.active {
+    background-color: var(--color-text-primary);
   }
 }
-

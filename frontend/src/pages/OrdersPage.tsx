@@ -1,130 +1,85 @@
-/**
- * Orders Page - Display user's order history
- */
-import React from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { getUserOrders } from '../services/api'
+import { Link, useSearchParams } from 'react-router-dom'
+import ItemList from '../components/ItemList'
+import Loading from '../components/Loading'
+import OrderStatusBadge from '../components/OrderStatusBadge'
+import PageTitle from '../components/PageTitle'
+import Pagination from '../components/Pagination'
+import PayButton from '../components/PayButton'
+import RetryError from '../components/RetryError'
+import { useOrders } from '../hooks/useOrder'
 import type { Order } from '../types'
+import { formatDate, formatPrice } from '../utils/format'
+import { readPage } from '../utils/pages'
 
-const OrdersPage: React.FC = () => {
-  const navigate = useNavigate()
-
-  const { data: orders = [], isLoading, error } = useQuery({
-    queryKey: ['user-orders'],
-    queryFn: getUserOrders
-  })
-
-  const handleViewOrder = (orderId: number) => {
-    navigate(`/orders/${orderId}`)
-  }
-
-  const handleContinueShopping = () => {
-    navigate('/products')
-  }
-
-  if (isLoading) {
-    return (
-      <div className="orders-page">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Loading your orders...</p>
+function OrderCard({ order }: { order: Order }) {
+  return (
+    <article className="order-card">
+      <header className="order-card-header">
+        <div>
+          <h2>
+            <Link to={`/orders/${order.id}`}>Order #{order.id}</Link>
+          </h2>
+          <p>{formatDate(order.created_at)}</p>
         </div>
-      </div>
-    )
+        <OrderStatusBadge order={order} />
+      </header>
+      <ItemList items={order.items.map((item) => ({ ...item, name: item.product_name }))} />
+      <footer className="order-card-footer">
+        <p className="order-total">{formatPrice(order.total_amount)}</p>
+        <Link to={`/orders/${order.id}`} className="button secondary small">
+          View<span className="visually-hidden"> order #{order.id}</span>
+        </Link>
+        {order.can_pay && <PayButton order={order} size="small" />}
+      </footer>
+    </article>
+  )
+}
+
+export default function OrdersPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const page = readPage(searchParams)
+  const query = useOrders(page)
+  const { data: orders, error } = query
+
+  const goTo = (next: number) => {
+    setSearchParams(next === 1 ? {} : { page: String(next) })
+    window.scrollTo(0, 0)
   }
 
-  if (error) {
-    return (
-      <div className="orders-page">
-        <div className="error-container">
-          <h2>Error loading orders</h2>
-          <p>Please try again later.</p>
+  const renderOrders = () => {
+    if (!orders) {
+      if (!error) return <Loading />
+      return <RetryError title="Could not load your orders" query={query} />
+    }
+    if (orders.total === 0) {
+      return (
+        <div className="empty-state">
+          <h2>No orders yet</h2>
+          <Link to="/products" className="button primary">
+            Go to the shop
+          </Link>
         </div>
-      </div>
+      )
+    }
+    return (
+      <>
+        <div className="card-stack">
+          {orders.items.map((order) => (
+            <OrderCard key={order.id} order={order} />
+          ))}
+        </div>
+        <Pagination page={page} limit={orders.limit} total={orders.total} onChange={goTo} />
+      </>
     )
   }
 
   return (
-    <div className="orders-page">
-      <div className="orders-header">
-        <h1 className="orders-title">Your Orders</h1>
-        <button 
-          onClick={handleContinueShopping}
-          className="orders-continue-button"
-        >
-          Continue Shopping
-        </button>
+    <div className="page medium">
+      <PageTitle>Your orders</PageTitle>
+      <div className="page-header">
+        <h1>Your orders</h1>
       </div>
-
-      {orders.length === 0 ? (
-        <div className="orders-empty">
-          <h2>No orders yet</h2>
-          <p>You haven't placed any orders yet. Start shopping to see your orders here.</p>
-          <button 
-            onClick={handleContinueShopping}
-            className="orders-continue-button"
-          >
-            Start Shopping
-          </button>
-        </div>
-      ) : (
-        <div className="orders-list">
-          {orders.map((order: Order) => (
-            <div key={order.id} className="order-card">
-              <div className="order-card-header">
-                <div className="order-info">
-                  <h3 className="order-number">Order #{order.id}</h3>
-                  <p className="order-date">
-                    Placed on {new Date(order.created_at).toLocaleDateString()}
-                  </p>
-                </div>
-                <div className="order-status-container">
-                  <span className={`order-status ${order.status.toLowerCase()}`}>
-                    {order.status}
-                  </span>
-                </div>
-              </div>
-
-              <div className="order-card-content">
-                <div className="order-items-preview">
-                  <h4>Items ({order.items.length})</h4>
-                  <div className="order-items-list">
-                    {order.items.slice(0, 3).map((item, index) => (
-                      <div key={index} className="order-item-preview">
-                        <span className="order-item-name">{item.product_name}</span>
-                        <span className="order-item-quantity">Qty: {item.quantity}</span>
-                        <span className="order-item-price">${item.price.toFixed(2)}</span>
-                      </div>
-                    ))}
-                    {order.items.length > 3 && (
-                      <div className="order-item-more">
-                        +{order.items.length - 3} more items
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="order-total">
-                  <span className="order-total-label">Total:</span>
-                  <span className="order-total-amount">${order.total_amount.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <div className="order-card-actions">
-                <button 
-                  onClick={() => handleViewOrder(order.id)}
-                  className="order-view-button"
-                >
-                  View Details
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {renderOrders()}
     </div>
   )
 }
-
-export default OrdersPage

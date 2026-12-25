@@ -1,181 +1,62 @@
-/**
- * Register page
- */
-import React, { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useState } from 'react'
+import type { ChangeEvent } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
+import AuthCard from '../components/AuthCard'
+import { TextField } from '../components/FormField'
+import { FormError } from '../components/FormMessage'
+import PasswordField from '../components/PasswordField'
 import { useAuth } from '../contexts/AuthContext'
+import { useReturnPath } from '../hooks/useReturnPath'
+import { useSingleMutation } from '../hooks/useSingleMutation'
+import { onSubmit } from '../utils/forms'
 
-const RegisterPage: React.FC = () => {
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    confirmPassword: '',
-    first_name: '',
-    last_name: '',
+export default function RegisterPage() {
+  const { user, register } = useAuth()
+  const returnPath = useReturnPath()
+  const { state } = useLocation()
+  const [values, setValues] = useState({ first_name: '', last_name: '', email: '', password: '' })
+  const signUp = useSingleMutation({ mutationFn: () => register(values) })
+
+  if (user) return <Navigate to={returnPath} replace />
+
+  const fieldProps = (name: keyof typeof values) => ({
+    name,
+    value: values[name],
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      setValues({ ...values, [name]: event.target.value }),
+    required: true,
   })
-  const [error, setError] = useState('')
-  const [isLoading, setIsLoading] = useState(false)
-  const navigate = useNavigate()
-  const { register } = useAuth()
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    })
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError('')
-
-    // Validation
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match')
-      return
-    }
-
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters long')
-      return
-    }
-
-    setIsLoading(true)
-
-    try {
-      await register({
-        email: formData.email,
-        password: formData.password,
-        first_name: formData.first_name,
-        last_name: formData.last_name,
-      })
-      navigate('/products')
-    } catch (err: any) {
-      // Show the actual error message from the backend
-      setError(err.message || 'Registration failed. Please try again.')
-    } finally {
-      setIsLoading(false)
-    }
-  }
 
   return (
-    <div className="auth-page">
-      <div className="auth-container">
-        <div className="auth-card">
-          <h1 className="auth-title">Create Your Account</h1>
-          
-          {error && (
-            <div className="auth-error">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="auth-form">
-            <div className="auth-form-row">
-              <div className="auth-form-group">
-                <label htmlFor="first_name" className="auth-label">
-                  First Name
-                </label>
-                <input
-                  id="first_name"
-                  name="first_name"
-                  type="text"
-                  value={formData.first_name}
-                  onChange={handleChange}
-                  required
-                  className="auth-input"
-                  placeholder="John"
-                />
-              </div>
-
-              <div className="auth-form-group">
-                <label htmlFor="last_name" className="auth-label">
-                  Last Name
-                </label>
-                <input
-                  id="last_name"
-                  name="last_name"
-                  type="text"
-                  value={formData.last_name}
-                  onChange={handleChange}
-                  required
-                  className="auth-input"
-                  placeholder="Doe"
-                />
-              </div>
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="email" className="auth-label">
-                Email
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                value={formData.email}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="your.email@example.com"
-              />
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="password" className="auth-label">
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-              <p className="auth-hint">Must be at least 6 characters</p>
-            </div>
-
-            <div className="auth-form-group">
-              <label htmlFor="confirmPassword" className="auth-label">
-                Confirm Password
-              </label>
-              <input
-                id="confirmPassword"
-                name="confirmPassword"
-                type="password"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                required
-                className="auth-input"
-                placeholder="••••••••"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="auth-submit"
-            >
-              {isLoading ? 'Creating account...' : 'Create Account'}
-            </button>
-          </form>
-
-          <div className="auth-footer">
-            <p>
-              Already have an account?{' '}
-              <Link to="/login" className="auth-link">
-                Login here
-              </Link>
-            </p>
-          </div>
+    <AuthCard title="Create an account">
+      <FormError error={signUp.error} fallback="Could not create your account. Please try again." />
+      <form onSubmit={onSubmit(() => signUp.mutate())}>
+        <div className="form-row">
+          <TextField
+            label="First name"
+            autoComplete="given-name"
+            maxLength={100}
+            {...fieldProps('first_name')}
+          />
+          <TextField
+            label="Last name"
+            autoComplete="family-name"
+            maxLength={100}
+            {...fieldProps('last_name')}
+          />
         </div>
-      </div>
-    </div>
+        <TextField label="Email" type="email" autoComplete="username" {...fieldProps('email')} />
+        <PasswordField label="Password" isNew {...fieldProps('password')} />
+        <button type="submit" disabled={signUp.isPending} className="button primary block">
+          {signUp.isPending ? 'Creating account...' : 'Create account'}
+        </button>
+      </form>
+      <p className="auth-footer">
+        Already have an account?{' '}
+        <Link to="/login" state={state} className="auth-link">
+          Log in
+        </Link>
+      </p>
+    </AuthCard>
   )
 }
-
-export default RegisterPage
-

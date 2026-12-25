@@ -1,199 +1,429 @@
-"""
-Pydantic schemas for request/response validation
-"""
-from pydantic import BaseModel, EmailStr, Field, field_validator, ConfigDict
-from typing import List, Optional
-from datetime import datetime
+"""Request and response bodies. Mirrored by frontend/src/types/index.ts."""
+
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from typing import Annotated, Generic, Literal, Self, TypeVar
+from uuid import UUID
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+
+from .models import MessageTopic, OrderStatus, PaymentStatus, utcnow
+from .places import COUNTRIES, US_STATES
+
+MAX_INT = 2_147_483_647  # what an Integer column can hold
+MAX_IMAGES = 10
+Item = TypeVar("Item")
 
 
-# ============== User Schemas ==============
-
-class UserBase(BaseModel):
-    """Base user schema with common fields"""
-    email: EmailStr
-    first_name: str = Field(..., min_length=1, max_length=100)
-    last_name: str = Field(..., min_length=1, max_length=100)
+def text(max_length: int, min_length: int = 1) -> StringConstraints:
+    """Trimmed, and without null characters, which PostgreSQL can't store."""
+    return StringConstraints(
+        strip_whitespace=True, min_length=min_length, max_length=max_length, pattern=r"^[^\x00]*$"
+    )
 
 
-class UserCreate(UserBase):
-    """Schema for user registration"""
-    password: str = Field(..., min_length=6, max_length=100)
+def _known_country(value: str) -> str:
+    if value not in COUNTRIES:
+        raise ValueError("is not a country code")
+    return value
 
 
-class UserLogin(BaseModel):
-    """Schema for user login"""
-    email: EmailStr
-    password: str
+Name = Annotated[str, text(100)]
+Password = Annotated[str, Field(min_length=8, max_length=100)]
+Country = Annotated[str, AfterValidator(_known_country)]
+# Matches the Numeric(10, 2) column, so bad prices are a 422 and not a database error.
+Price = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+Fee = Annotated[Decimal, Field(ge=0, max_digits=10, decimal_places=2)]
 
 
-class UserResponse(UserBase):
-    """Schema for user response (excludes password)"""
-    id: int
-    is_admin: bool = False
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
+class FromModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class TokenResponse(BaseModel):
-    """Schema for JWT token response"""
-    access_token: str
-    token_type: str = "bearer"
+class ListPage(BaseModel, Generic[Item]):
+    """One page of a longer list."""
 
-
-class TokenRefresh(BaseModel):
-    """Schema for token refresh request"""
-    refresh_token: str
-
-
-# ============== Product Schemas ==============
-
-class ProductBase(BaseModel):
-    """Base product schema"""
-    name: str = Field(..., min_length=1, max_length=200)
-    description: str = Field(..., min_length=1)
-    price: float = Field(..., gt=0)
-    category: str = Field(..., min_length=1, max_length=100)
-    images: List[str] = Field(default_factory=list)
-
-
-class ProductCreate(ProductBase):
-    """Schema for creating a product"""
-    pass
-
-
-class ProductUpdate(BaseModel):
-    """Schema for updating a product (all fields optional)"""
-    name: Optional[str] = Field(None, min_length=1, max_length=200)
-    description: Optional[str] = Field(None, min_length=1)
-    price: Optional[float] = Field(None, gt=0)
-    category: Optional[str] = Field(None, min_length=1, max_length=100)
-    images: Optional[List[str]] = None
-
-
-class ProductResponse(ProductBase):
-    """Schema for product response"""
-    id: int
-    is_available: bool = True
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-class ProductListResponse(BaseModel):
-    """Schema for paginated product list"""
-    items: List[ProductResponse]
+    items: list[Item]
     total: int
     page: int
     limit: int
 
 
-# ============== Order Schemas ==============
+# ---- Accounts ----
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    first_name: Name
+    last_name: Name
+    password: Password
+
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: Annotated[str, Field(max_length=1000)]
+
+
+class ProfileUpdate(BaseModel):
+    first_name: Name
+    last_name: Name
+
+
+class PasswordChange(BaseModel):
+    current_password: Annotated[str, Field(max_length=1000)]
+    new_password: Password
+
+
+class ForgotPassword(BaseModel):
+    email: EmailStr
+
+
+class ResetPassword(BaseModel):
+    token: Annotated[str, Field(max_length=200)]
+    password: Password
+
+
+class UserResponse(FromModel):
+    id: int
+    email: str
+    first_name: str
+    last_name: str
+    is_admin: bool
+
+
+class AdminStatusUpdate(BaseModel):
+    is_admin: bool
+
+
+# ---- Products ----
+
+
+def _image_address(value: str) -> str:
+    if not value.startswith(("/uploads/", "https://", "http://")):
+        raise ValueError("must be an uploaded photo or a web address")
+    return value
+
+
+Images = Annotated[
+    list[Annotated[Annotated[str, text(500)], AfterValidator(_image_address)]],
+    Field(max_length=MAX_IMAGES),
+]
+Stock = Annotated[int, Field(ge=0, le=10_000)]
+
+
+class ProductCreate(BaseModel):
+    name: Annotated[str, text(200)]
+    description: Annotated[str, text(10_000)]
+    price: Price
+    category: Name
+    images: Images = []
+    stock: Stock = 1
+
+
+class ProductUpdate(BaseModel):
+    """Any of a product's fields. Only the ones that are sent change."""
+
+    name: Annotated[str, text(200)] = ""
+    description: Annotated[str, text(10_000)] = ""
+    price: Price = Decimal(0)
+    category: Name = ""
+    images: Images = []
+    stock: Stock = 0
+    is_available: bool = True
+
+
+class ProductResponse(FromModel):
+    id: int
+    name: str
+    description: str
+    price: float
+    category: str
+    images: Annotated[list[str], BeforeValidator(lambda images: images or [])]  # null in old rows
+    stock: int
+    is_available: bool
+
+
+class ImageUploadResponse(BaseModel):
+    uploaded_paths: list[str]
+    errors: list[str]
+
+
+# ---- Shipping and tax ----
+
+
+class ShippingRateInput(BaseModel):
+    name: Name
+    countries: list[Country] = []  # empty: every country that no other rate names
+    price: Fee
+    free_over: Price | None = None
+    min_days: Annotated[int, Field(ge=0, le=365)] | None = None
+    max_days: Annotated[int, Field(ge=0, le=365)] | None = None
+    is_active: bool = True
+
+    @model_validator(mode="after")
+    def _days_in_order(self) -> Self:
+        if (
+            self.min_days is not None
+            and self.max_days is not None
+            and self.min_days > self.max_days
+        ):
+            raise ValueError("The fastest delivery can't take longer than the slowest")
+        return self
+
+
+class ShippingRateResponse(FromModel):
+    id: int
+    name: str
+    countries: list[str]
+    price: float
+    free_over: float | None
+    min_days: int | None
+    max_days: int | None
+    is_active: bool
+
+
+class TaxRateInput(BaseModel):
+    country: Country
+    state: Annotated[str, text(100, min_length=0)] = ""  # empty: the whole country
+    percent: Annotated[Decimal, Field(ge=0, le=100, max_digits=6, decimal_places=3)]
+    applies_to_shipping: bool = False
+
+    @model_validator(mode="after")
+    def _known_us_state(self) -> Self:
+        """Addresses hold a code such as NY, so a rate for "New York" would never apply."""
+        if self.country == "US" and self.state:
+            self.state = self.state.upper()
+            if self.state not in US_STATES:
+                raise ValueError("Choose a US state")
+        return self
+
+
+class TaxRateResponse(FromModel):
+    id: int
+    country: str
+    state: str
+    percent: float
+    applies_to_shipping: bool
+
+
+# ---- Orders ----
+
 
 class ShippingAddress(BaseModel):
-    """Schema for shipping address"""
-    street: str = Field(..., min_length=1)
-    city: str = Field(..., min_length=1)
-    state: str = Field(..., min_length=1)
-    zip_code: str = Field(..., min_length=1)
-    country: str = Field(..., min_length=1)
+    full_name: Annotated[str, text(100)]
+    street: Annotated[str, text(200)]
+    street2: Annotated[str, text(200, min_length=0)] = ""
+    city: Annotated[str, text(100)]
+    state: Annotated[str, text(100, min_length=0)] = ""
+    zip_code: Annotated[str, text(20, min_length=0)] = ""
+    country: Country
+    phone: Annotated[str, text(30, min_length=0)] = ""
+
+    @model_validator(mode="after")
+    def _complete_us_address(self) -> Self:
+        if self.country == "US":
+            self.state = self.state.upper()
+            if self.state not in US_STATES:
+                raise ValueError("Choose a US state")
+            if not self.zip_code:
+                raise ValueError("A US address needs a ZIP code")
+        return self
+
+
+class SavedAddress(BaseModel):
+    """An address as stored. Orders from the first version have fewer fields and any country text."""
+
+    full_name: str = ""
+    street: str = ""
+    street2: str = ""
+    city: str = ""
+    state: str = ""
+    zip_code: str = ""
+    country: str = ""
+    phone: str = ""
 
 
 class OrderItemCreate(BaseModel):
-    """Schema for creating an order item"""
-    product_id: int
-    quantity: int = Field(..., gt=0)
+    product_id: Annotated[int, Field(ge=1, le=MAX_INT)]
+    quantity: Annotated[int, Field(ge=1, le=10_000)]
 
-    @field_validator('quantity')
-    @classmethod
-    def validate_quantity(cls, v: int) -> int:
-        if v <= 0:
-            raise ValueError('Quantity must be greater than 0')
-        return v
+
+Lines = Annotated[list[OrderItemCreate], Field(min_length=1, max_length=50)]
+
+
+class QuoteRequest(BaseModel):
+    items: Lines
+    country: Country | None = None
+    state: Annotated[str, text(100, min_length=0)] = ""
+    shipping_rate_id: int | None = None
+
+
+class QuoteLine(BaseModel):
+    product_id: int
+    name: str | None  # null when the product does not exist
+    price: float
+    image: str | None
+    quantity: int
+    available: int  # how many can be bought; less than quantity means the cart must change
+
+
+class ShippingOption(BaseModel):
+    id: int
+    name: str
+    price: float
+    min_days: int | None
+    max_days: int | None
+
+
+class QuoteResponse(BaseModel):
+    lines: list[QuoteLine]
+    subtotal: float
+    # Empty until a country is given, and when the shop does not deliver there.
+    shipping_options: list[ShippingOption]
+    shipping_rate_id: int | None  # the option these amounts are for
+    shipping_amount: float | None  # null until a country is given
+    tax_amount: float | None
+    total: float
 
 
 class OrderCreate(BaseModel):
-    """Schema for creating an order"""
-    items: List[OrderItemCreate] = Field(..., min_length=1)
+    items: Lines
     shipping_address: ShippingAddress
+    shipping_rate_id: int
+    # What the page showed. A different real total is refused.
+    expected_total: Annotated[Decimal, Field(ge=0, max_digits=20, decimal_places=2)]
+    checkout_key: UUID
 
 
-class OrderItemResponse(BaseModel):
-    """Schema for order item response"""
-    id: Optional[int] = None
+class OrderItemResponse(FromModel):
+    id: int
     product_id: int
     quantity: int
     price: float
     product_name: str
+    image: str | None
 
 
-class OrderResponse(BaseModel):
-    """Schema for order response"""
+class OrderResponse(FromModel):
     id: int
-    user_id: int
+    subtotal: float
+    shipping_amount: float
+    tax_amount: float
     total_amount: float
+    status: OrderStatus
+    payment_status: PaymentStatus
+    shipping_address: SavedAddress | None
+    shipping_method: str | None
+    items: list[OrderItemResponse]
+    can_pay: bool
+    can_cancel: bool
+    pay_until: datetime | None
+    expires_at: datetime | None
+    paid_at: datetime | None
+    carrier: str | None
+    tracking_number: str | None
+    tracking_url: str | None
+    shipped_at: datetime | None
+    delivered_at: datetime | None
+    cancelled_at: datetime | None
+    created_at: datetime | None
+
+
+class PaymentStart(BaseModel):
+    url: str  # where to send the customer to pay
+
+
+class DemoPayment(BaseModel):
+    outcome: Literal["pay", "decline"]
+
+
+# ---- Admin orders ----
+
+
+class RefundResponse(FromModel):
+    id: int
+    amount: float
     status: str
-    shipping_address: Optional[ShippingAddress] = None
-    items: List[OrderItemResponse] = Field(default_factory=list)
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-
-    model_config = ConfigDict(from_attributes=True)
+    error: str | None
 
 
-class OrderStatusUpdate(BaseModel):
-    """Schema for updating order status"""
-    status: str = Field(..., pattern="^(PENDING|CONFIRMED|SHIPPED|DELIVERED|CANCELLED)$")
+class AdminOrderResponse(OrderResponse):
+    customer_name: str
+    customer_email: str
+    payment_provider: str | None
+    payment_ref: str | None
+    can_mark_paid: bool
+    needs_manual_refund: bool  # an admin has to pay the customer back themselves
+    refunds: list[RefundResponse]
 
 
-class OrderStatusResponse(BaseModel):
-    """Schema for order status update response"""
+class ShipOrder(BaseModel):
+    carrier: Annotated[str, text(50, min_length=0)] = ""
+    tracking_number: Annotated[str, text(100, min_length=0)] = ""
+
+
+class AdminSummary(BaseModel):
+    """What needs doing, for the top of the admin pages."""
+
+    orders_to_ship: int
+    refunds_to_fix: int
+    new_messages: int
+    failed_emails: int
+
+
+class ShopConfig(BaseModel):
+    """What the website needs to know about how this shop is set up."""
+
+    payments: Literal["stripe", "demo", "off"]
+    countries: list[str]  # where the shop delivers
+    carriers: list[str]
+
+
+# ---- Messages ----
+
+
+class ContactCreate(BaseModel):
+    topic: MessageTopic = MessageTopic.GENERAL
+    name: Name
+    email: EmailStr
+    message: Annotated[str, text(5000)]
+    preferred_date: date | None = None
+
+    @model_validator(mode="after")
+    def _date_not_over(self) -> Self:
+        # Yesterday in UTC can still be today where the customer is.
+        if self.preferred_date and self.preferred_date < utcnow().date() - timedelta(days=1):
+            raise ValueError("Choose a date that is not in the past")
+        return self
+
+
+class ContactResponse(FromModel):
+    id: int
+    topic: MessageTopic
+    name: str
+    email: str
     message: str
-    order_id: int
-    new_status: str
+    preferred_date: date | None
+    is_done: bool
+    created_at: datetime
 
 
-class OrderCancelResponse(BaseModel):
-    """Schema for order cancellation response"""
-    message: str
-    order_id: int
-    status: str
+class ContactUpdate(BaseModel):
+    is_done: bool
 
 
-# ============== Upload Schemas ==============
-
-class ImageUploadResponse(BaseModel):
-    """Schema for image upload response"""
-    uploaded_paths: List[str]
-    errors: List[str] = Field(default_factory=list)
-    message: str
+class NewsletterSignup(BaseModel):
+    email: EmailStr
 
 
-# ============== Common Schemas ==============
-
-class MessageResponse(BaseModel):
-    """Generic message response"""
-    message: str
-
-
-class ErrorResponse(BaseModel):
-    """Error response schema"""
-    detail: str
-
-
-# ============== Admin Schemas ==============
-
-class AdminStatusUpdate(BaseModel):
-    """Schema for updating user admin status"""
-    is_admin: bool
-
-
-class UserListResponse(BaseModel):
-    """Schema for paginated user list"""
-    items: List[UserResponse]
-    total: int
-    page: int
-    limit: int
-
+class Unsubscribe(BaseModel):
+    token: Annotated[str, text(100, min_length=0)]

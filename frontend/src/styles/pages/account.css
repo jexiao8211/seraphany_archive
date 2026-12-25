@@ -1,0 +1,17 @@
+.account-page {
+  max-width: 40rem;
+}
+
+.account-section {
+  margin-top: var(--spacing-xl);
+  padding-top: var(--spacing-xl);
+  border-top: 1px solid var(--color-border);
+}
+
+.account-password {
+  margin-top: var(--spacing-lg);
+}
+
+.account-password > .form-hint {
+  margin-bottom: var(--spacing-md);
+}

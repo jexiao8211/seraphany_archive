@@ -1,0 +1,117 @@
+/* The header's search box. On phones it is a row under the logo; on desktop it opens beside the
+   search icon. */
+.search-box {
+  position: relative;
+  padding: 0 1rem 1rem;
+}
+
+.search-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-primary);
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--color-text-primary);
+}
+
+.search-close {
+  padding: 0.5rem;
+  font-size: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.search-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  max-height: min(32rem, 70vh);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg-secondary);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--font-size-sm);
+}
+
+.search-message {
+  margin: 0;
+  padding: var(--spacing-xl);
+  text-align: center;
+  color: var(--color-text-muted);
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-md);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.search-result:last-child {
+  border-bottom: none;
+}
+
+.search-result:hover {
+  background-color: var(--color-bg-primary);
+}
+
+.search-result-image {
+  flex-shrink: 0;
+  width: 4rem;
+  height: 4rem;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
+
+.search-result-price {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.search-view-all {
+  display: block;
+  padding: var(--spacing-md);
+  text-align: center;
+  font-weight: 500;
+  background-color: var(--color-bg-primary);
+}
+
+.search-view-all:hover {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+  .search-box {
+    position: absolute;
+    top: 50%;
+    /* Lines up with the end of the search icon inside the centred header. */
+    left: calc(max(0px, (100% - var(--container-max-width)) / 2) + 4.75rem);
+    width: 250px;
+    padding: 0;
+    transform: translateY(-50%);
+  }
+
+  .search-input {
+    padding: 0.5rem 1rem;
+    font-size: var(--font-size-sm);
+  }
+
+  .search-close {
+    display: none;
+  }
+
+  .search-dropdown {
+    margin-top: 0.25rem;
+  }
+}

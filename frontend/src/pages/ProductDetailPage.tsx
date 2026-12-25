@@ -1,123 +1,83 @@
-/**
- * ProductDetailPage - Full product detail view with image gallery and related products
- */
-import React from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { getProduct } from '../services/api'
+import type { MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
+import ImageGallery from '../components/ImageGallery'
+import Loading from '../components/Loading'
+import LoadError from '../components/LoadError'
+import PageTitle from '../components/PageTitle'
+import RelatedProducts from '../components/RelatedProducts'
 import { useCart } from '../contexts/CartContext'
 import { useToast } from '../contexts/ToastContext'
-import { getFirstImageUrl } from '../hooks/useImageUrl'
-import ImageGallery from '../components/ImageGallery'
-import RelatedProducts from '../components/RelatedProducts'
-import type { Product } from '../types'
+import { useProduct } from '../hooks/useProduct'
+import { formatPrice } from '../utils/format'
 
-const ProductDetailPage: React.FC = () => {
-  const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
-  const { addItem } = useCart()
-  const { showSuccess, showError } = useToast()
+/** From this many down, the page says how many are left. */
+const LOW_STOCK = 3
 
-  const productId = id ? parseInt(id, 10) : null
+export default function ProductDetailPage() {
+  const { items, addItem } = useCart()
+  const { showSuccess } = useToast()
+  const { data: product, isLoading, error } = useProduct()
 
-  const { data: product, isLoading, error } = useQuery({
-    queryKey: ['product', productId],
-    queryFn: () => getProduct(productId!),
-    enabled: !!productId,
-  })
+  if (isLoading) return <Loading message="Loading product details..." />
+  if (!product) {
+    return (
+      <LoadError item="product" error={error} backTo="/products" backLabel="Back to Products" />
+    )
+  }
 
-  const handleAddToCart = (product: Product) => {
-    if (!product.is_available) {
-      showError('This product is currently out of stock')
-      return
-    }
+  const { stock } = product
+  const inCart = items.find((item) => item.id === product.id)?.quantity ?? 0
 
+  const handleAddToCart = (event: MouseEvent) => {
+    if (event.detail > 1) return // the second half of a double click
     addItem({
       id: product.id,
       name: product.name,
       price: product.price,
-      image: getFirstImageUrl(product.images),
+      image: product.images[0],
     })
     showSuccess('Added to cart!')
   }
 
-  const handleBackToProducts = () => {
-    navigate('/products')
-  }
-
-  if (isLoading) {
+  const renderBuying = () => {
+    if (!product.is_available) return <p>This piece is no longer in the shop.</p>
     return (
-      <div className="product-detail-page">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Loading product details...</p>
-        </div>
-      </div>
-    )
-  }
-
-  if (error || !product) {
-    return (
-      <div className="product-detail-page">
-        <div className="error-container">
-          <h2>Product Not Found</h2>
-          <p>The product you're looking for doesn't exist or has been removed.</p>
-          <button
-            onClick={handleBackToProducts}
-            className="btn btn-primary"
-          >
-            Back to Products
-          </button>
-        </div>
-      </div>
+      <>
+        {stock > 0 && stock <= LOW_STOCK && <p>Only {stock} left</p>}
+        <button onClick={handleAddToCart} disabled={inCart >= stock} className="add-to-cart-btn">
+          {stock === 0 ? 'Sold out' : inCart >= stock ? 'In your cart' : 'Add to cart'}
+        </button>
+        {stock > 0 && <p className="product-detail-note">Shipping is worked out at checkout.</p>}
+      </>
     )
   }
 
   return (
-    <div className="product-detail-page">
-      <div className="product-detail-container">
-        {/* Main Product Content */}
-        <div className="product-content">
-          {/* Image Gallery */}
-          <div className="product-images">
-            <ImageGallery product={product} />
-          </div>
+    <div className="product-detail">
+      <PageTitle>{product.name}</PageTitle>
+      <div className="product-detail-main">
+        <ImageGallery key={product.id} product={product} />
 
-          {/* Product Information */}
-          <div className="product-info">
-            <div className="product-brand">{product.category.toUpperCase()}</div>
-            <h1 className="product-name">{product.name}</h1>
-            <div className="product-price">${product.price.toFixed(2)} USD</div>
-            
-            <div className="product-shipping">
-              Shipping calculated at checkout.
-            </div>
-
-            {!product.is_available && (
-              <div className="product-sold-out-badge">Sold out</div>
-            )}
-
-            <div className="product-actions">
-              <button
-                onClick={() => handleAddToCart(product)}
-                disabled={!product.is_available}
-                className={`add-to-cart-btn ${!product.is_available ? 'disabled' : ''}`}
-              >
-                {product.is_available ? 'Add to cart' : 'Out of Stock'}
-              </button>
-            </div>
-
-            <div className="product-description">
-              <p>{product.description}</p>
-            </div>
-          </div>
+        <div className="product-detail-info">
+          <Link
+            to={`/products?category=${encodeURIComponent(product.category)}`}
+            className="product-detail-category"
+          >
+            {product.category}
+          </Link>
+          <h1>{product.name}</h1>
+          <div className="product-detail-price">{formatPrice(product.price)}</div>
+          {renderBuying()}
+          {inCart > 0 && (
+            <Link to="/cart" className="button secondary block">
+              View cart
+            </Link>
+          )}
+          <p className="product-detail-description">{product.description}</p>
         </div>
-
-        {/* Related Products */}
-        <RelatedProducts currentProduct={product} />
       </div>
+
+      <RelatedProducts currentProduct={product} />
     </div>
   )
 }
-
-export default ProductDetailPage

@@ -1,107 +1,73 @@
-"""
-FastAPI dependencies for authentication and database access
-"""
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from typing import Optional
+"""Shared FastAPI dependencies."""
 
-from .auth import AuthService
-from .database import DatabaseService
-from .schemas import UserResponse
+from typing import Annotated, Any, TypeVar
 
-# Security scheme for JWT Bearer token
-security = HTTPBearer(auto_error=False)
+from fastapi import Depends, HTTPException, Path, Query, Request, Response, status
+from sqlalchemy import Select, func, select
+from sqlalchemy.orm import Session
 
+from .auth import SESSION_LIFETIME, find_session, renew_session
+from .config import settings
+from .database import REQUESTS_AT_ONCE, get_db
+from .models import Base, User
+from .schemas import MAX_INT, text
 
-def get_database_service() -> DatabaseService:
-    """Get database service instance"""
-    return DatabaseService()
+SESSION_COOKIE = "session"
 
-
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: DatabaseService = Depends(get_database_service)
-) -> UserResponse:
-    """
-    Dependency to get the current authenticated user from JWT token.
-    Raises 401 if token is invalid or user not found.
-    """
-    if not credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    
-    try:
-        # Extract user ID from token
-        user_id = AuthService.get_user_id_from_token(credentials.credentials)
-        
-        # Get user from database
-        user = db.get_user(user_id)
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        
-        return UserResponse(
-            id=user["id"],
-            email=user["email"],
-            first_name=user["first_name"],
-            last_name=user["last_name"],
-            is_admin=user.get("is_admin", False)
-        )
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+# Checking the login takes a connection, and the rest of the request then needs a thread. Without a
+# limit, a burst of requests can hold every connection while waiting for a thread, and every thread
+# while waiting for a connection. Then nothing moves. The scope lets go of both before the answer is
+# sent, so that a visitor with a slow connection doesn't keep them.
+DbSession = Annotated[Session, Depends(get_db, scope="function", max_concurrency=REQUESTS_AT_ONCE)]
+Page = Annotated[int, Query(ge=1, le=1_000_000)]
+Limit = Annotated[int, Query(ge=1, le=100)]
+SearchText = Annotated[str, text(200, min_length=0)]
+RecordId = Annotated[int, Path(ge=1, le=MAX_INT)]
+Record = TypeVar("Record", bound=Base)
 
 
-async def get_current_user_optional(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(HTTPBearer(auto_error=False)),
-    db: DatabaseService = Depends(get_database_service)
-) -> Optional[UserResponse]:
-    """
-    Dependency to optionally get the current user.
-    Returns None if no token provided, raises 401 if token is invalid.
-    """
-    if not credentials:
-        return None
-    
-    try:
-        user_id = AuthService.get_user_id_from_token(credentials.credentials)
-        user = db.get_user(user_id)
-        
-        if not user:
-            return None
-        
-        return UserResponse(
-            id=user["id"],
-            email=user["email"],
-            first_name=user["first_name"],
-            last_name=user["last_name"],
-            is_admin=user.get("is_admin", False)
-        )
-    except Exception:
-        return None
+def get_or_404(db: Session, model: type[Record], record_id: int) -> Record:
+    record = db.get(model, record_id)
+    if record is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{model.__name__} not found")
+    return record
 
 
-async def get_admin_user(
-    current_user: UserResponse = Depends(get_current_user)
-) -> UserResponse:
-    """
-    Dependency to get the current user and verify they are an admin.
-    Raises 403 if user is not an admin.
-    """
-    if not current_user.is_admin:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin access required"
-        )
-    return current_user
+def fetch_page(db: Session, query: Select[Any], page: int, limit: int) -> dict[str, Any]:
+    """One page of an ordered query, in the shape of ListPage."""
+    total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
+    items = db.scalars(query.offset((page - 1) * limit).limit(limit)).all()
+    return {"items": items, "total": total, "page": page, "limit": limit}
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=int(SESSION_LIFETIME.total_seconds()),
+        httponly=True,  # scripts can't read it
+        samesite="lax",  # other sites can't use it
+        secure=settings.secure_cookies,
+    )
+
+
+def get_current_user(request: Request, response: Response, db: DbSession) -> User:
+    token = request.cookies.get(SESSION_COOKIE)
+    login = find_session(db, token) if token else None
+    if token is None or login is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in")
+    if renew_session(db, login):
+        set_session_cookie(response, token)
+    return login.user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_admin_user(user: CurrentUser) -> User:
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required")
+    return user
+
+
+AdminUser = Annotated[User, Depends(get_admin_user)]

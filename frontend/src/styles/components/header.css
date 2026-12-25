@@ -1,54 +1,45 @@
-/**
- * Header Component Styles
- * Desktop: Icon row → Nav links row
- * Mobile: Hamburger | Logo | Search + Cart
- */
+/* Phone layout first; the desktop layout starts at 768px, at the end of the file. */
+/* What gets the focus must not end up under the sticky header. */
+html {
+  scroll-padding-top: 6rem;
+}
 
 .header {
-  background-color: var(--color-bg-primary);
   position: sticky;
   top: 0;
   z-index: 100;
+  background-color: var(--color-bg-primary);
 }
 
-/* ==================== Main Header Row ==================== */
 .header-main {
+  position: relative;
   border-bottom: 1px solid var(--color-border);
 }
 
 .header-container {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1rem 1.5rem;
   max-width: var(--container-max-width);
   margin: 0 auto;
-  position: relative;
+  padding: 1rem 1.5rem;
 }
 
-/* Left Section */
 .header-left {
   display: none;
-  align-items: center;
-  gap: 1rem;
   flex: 1;
 }
 
-/* Right Section */
 .header-right {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
   flex: 1;
+  align-items: center;
   justify-content: flex-end;
+  gap: 0.75rem;
 }
 
-/* ==================== Logo ==================== */
 .header-logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-decoration: none;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -59,38 +50,24 @@
 }
 
 .header-logo-image {
-  height: 5rem;
   width: auto;
-  max-width: 280px;
-  object-fit: contain;
+  height: 5rem;
 }
 
-/* ==================== Icon Buttons ==================== */
 .header-icon-btn {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0.5rem;
-  color: var(--color-text-primary);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: opacity 0.2s;
+  padding: 0.5rem;
+  transition: opacity var(--transition);
 }
 
 .header-icon-btn:hover {
   opacity: 0.6;
 }
 
-.header-desktop-only {
+.header-icon-btn.header-desktop-only {
   display: none;
 }
 
-.header-mobile-search {
-  display: flex;
-}
-
-/* ==================== Cart Badge ==================== */
 .header-cart-btn {
   position: relative;
 }
@@ -99,29 +76,44 @@
   position: absolute;
   top: 0;
   right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1rem;
+  height: 1rem;
+  padding: 0 0.25rem;
+  border-radius: 0.5rem;
   background-color: var(--color-text-primary);
   color: var(--color-bg-primary);
   font-size: 0.65rem;
   font-weight: 600;
-  min-width: 1rem;
-  height: 1rem;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 0.25rem;
 }
 
-/* ==================== Mobile Menu Button ==================== */
-.header-mobile-menu-btn {
-  display: flex;
-  align-items: center;
+.header-nav-desktop {
+  display: none;
   justify-content: center;
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0.5rem;
+  gap: 2.5rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.header-nav-link {
+  padding: 0.25rem 0;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--color-text-secondary);
+  transition: color var(--transition);
+}
+
+.header-nav-link:hover {
+  color: var(--color-text-primary);
+}
+
+/* Phone menu. It sits below the menu button (z-index) so the button can close it. */
+.header-mobile-menu-btn {
   z-index: 110;
+  padding: 0.5rem;
 }
 
 .hamburger {
@@ -130,16 +122,14 @@
   justify-content: space-between;
   width: 20px;
   height: 14px;
-  position: relative;
 }
 
 .hamburger span {
-  display: block;
   height: 1.5px;
-  width: 100%;
   background-color: var(--color-text-primary);
-  transition: all 0.3s ease;
-  transform-origin: center;
+  transition:
+    transform var(--transition),
+    opacity var(--transition);
 }
 
 .hamburger.open span:nth-child(1) {
@@ -154,172 +144,60 @@
   transform: translateY(-6px) rotate(-45deg);
 }
 
-/* ==================== Search ==================== */
-.header-search-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.header-search-form {
-  display: none;
-}
-
-.header-search-input {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0;
-  font-size: 0.875rem;
-  width: 200px;
-  background-color: var(--color-bg-primary);
-  color: var(--color-text-primary);
-}
-
-.header-search-input:focus {
-  outline: none;
-  border-color: var(--color-text-primary);
-}
-
-.header-search-input::placeholder {
-  color: var(--color-text-muted);
-}
-
-/* Mobile Search Bar */
-.header-mobile-search-bar {
-  display: block;
-  padding: 0 1rem 1rem;
-  position: relative;
-}
-
-.header-search-form-mobile {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.header-search-input-mobile {
-  flex: 1;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-border);
-  font-size: 1rem;
-  background-color: var(--color-bg-primary);
-  color: var(--color-text-primary);
-}
-
-.header-search-input-mobile:focus {
-  outline: none;
-  border-color: var(--color-text-primary);
-}
-
-.header-search-close {
-  background: none;
-  border: none;
-  font-size: 1.25rem;
-  cursor: pointer;
-  color: var(--color-text-muted);
-  padding: 0.5rem;
-}
-
-/* ==================== Desktop Navigation ==================== */
-.header-nav-desktop {
-  display: none;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.header-nav-links {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2.5rem;
-  padding: 1rem;
-  max-width: var(--container-max-width);
-  margin: 0 auto;
-}
-
-.header-nav-link {
-  color: var(--color-text-secondary);
-  font-size: 0.8rem;
-  font-weight: 400;
-  text-decoration: none;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  transition: color 0.2s;
-  padding: 0.25rem 0;
-}
-
-.header-nav-link:hover {
-  color: var(--color-text-primary);
-}
-
-/* ==================== Mobile Menu ==================== */
 .header-mobile-menu {
   position: fixed;
   top: 0;
   left: 0;
+  z-index: 105;
   width: 280px;
   height: 100vh;
+  padding: 5rem 0 1rem;
+  overflow-y: auto;
   background-color: var(--color-bg-primary);
   transform: translateX(-100%);
-  transition: transform 0.3s ease;
-  z-index: 105;
-  overflow-y: auto;
-  padding-top: 4rem;
+  visibility: hidden; /* keeps the closed menu's links out of the tab order */
+  transition:
+    transform var(--transition),
+    visibility var(--transition);
 }
 
 .header-mobile-menu.open {
-  transform: translateX(0);
-}
-
-.mobile-menu-nav {
-  display: flex;
-  flex-direction: column;
-  padding: 1rem 0;
+  transform: none;
+  visibility: visible;
 }
 
 .mobile-menu-link {
   display: block;
+  width: 100%;
   padding: 1rem 1.5rem;
-  color: var(--color-text-primary);
+  text-align: left;
   font-size: 0.9rem;
-  text-decoration: none;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  border: none;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-  width: 100%;
-  font-family: inherit;
 }
 
 .mobile-menu-link:hover {
   background-color: var(--color-bg-secondary);
 }
 
-.mobile-menu-button {
-  color: var(--color-text-secondary);
-}
-
 .mobile-menu-divider {
   height: 1px;
-  background-color: var(--color-border);
   margin: 1rem 1.5rem;
+  background-color: var(--color-border);
 }
 
-/* Overlay */
 .header-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(0, 0, 0, 0.5);
+  inset: 0;
   z-index: 100;
+  background-color: rgb(0 0 0 / 0.5);
 }
 
-/* ==================== Desktop Styles (768px+) ==================== */
 @media (min-width: 768px) {
+  html {
+    scroll-padding-top: 14rem;
+  }
+
   .header-container {
     padding: 1.5rem 2rem;
   }
@@ -329,62 +207,37 @@
   }
 
   .header-logo {
-    position: relative;
-    left: auto;
+    position: static;
     transform: none;
   }
 
   .header-logo-image {
     height: 6rem;
-    max-width: 400px;
-  }
-
-  .header-desktop-only {
-    display: flex;
-  }
-
-  .header-mobile-search {
-    display: none;
-  }
-
-  .header-mobile-menu-btn {
-    display: none;
-  }
-
-  .header-nav-desktop {
-    display: block;
-  }
-
-  .header-mobile-menu,
-  .header-overlay {
-    display: none !important;
-  }
-
-  .header-search-form {
-    display: flex;
-  }
-
-  .header-mobile-search-bar {
-    display: none !important;
   }
 
   .header-right {
     gap: 1rem;
   }
+
+  .header-icon-btn.header-desktop-only,
+  .header-nav-desktop {
+    display: flex;
+  }
+
+  .header-icon-btn.header-mobile-search,
+  .header-mobile-menu-btn,
+  .header-mobile-menu,
+  .header-overlay {
+    display: none;
+  }
 }
 
-/* Large Desktop (1024px+) */
 @media (min-width: 1024px) {
   .header-logo-image {
     height: 7rem;
-    max-width: 500px;
   }
 
-  .header-nav-links {
+  .header-nav-desktop {
     gap: 3rem;
-  }
-
-  .header-search-input {
-    width: 250px;
   }
 }

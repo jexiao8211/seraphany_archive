@@ -1,203 +1,153 @@
-/**
- * Order Details Page - Display detailed information about a specific order
- */
-import React from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getOrder, cancelOrder } from '../services/api'
+import { useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import BuyAgainButton from '../components/BuyAgainButton'
+import { FormError } from '../components/FormMessage'
+import Loading from '../components/Loading'
+import LoadError from '../components/LoadError'
+import OrderProgress from '../components/OrderProgress'
+import OrderSections from '../components/OrderSections'
+import OrderStatusBadge from '../components/OrderStatusBadge'
+import OrderSummary from '../components/OrderSummary'
+import PageTitle from '../components/PageTitle'
+import PayButton from '../components/PayButton'
+import TrackingLink from '../components/TrackingLink'
 import { useToast } from '../contexts/ToastContext'
-import type { OrderItem } from '../types'
+import { useOrder } from '../hooks/useOrder'
+import { usePaymentCheck } from '../hooks/usePaymentCheck'
+import { useRefreshOrders } from '../hooks/useRefreshOrders'
+import { useSingleMutation } from '../hooks/useSingleMutation'
+import { cancelOrder } from '../services/api'
+import { queryKeys } from '../services/queryKeys'
+import type { Order } from '../types'
+import { formatDate, formatPrice, formatTime } from '../utils/format'
 
-const OrderDetailsPage: React.FC = () => {
-  const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
+function describe(order: Order): string {
+  if (order.payment_status === 'REFUND_PENDING') return 'We are refunding your payment.'
+  if (order.payment_status === 'REFUNDED') return 'We have refunded your payment.'
+  if (order.payment_status === 'REFUND_FAILED') {
+    return 'Your refund is taking longer than usual. We are looking into it.'
+  }
+  switch (order.status) {
+    case 'CANCELLED':
+      return 'You were not charged.'
+    case 'DELIVERED':
+      return 'Your order has arrived.'
+    case 'SHIPPED':
+      return 'Your order is on its way.'
+    case 'CONFIRMED':
+      if (order.payment_status === 'PAID') return 'We are getting your order ready.'
+  }
+  if (order.can_pay && order.pay_until) {
+    return `Your items are held until ${formatTime(order.pay_until)}.`
+  }
+  return order.expires_at && order.status === 'PENDING'
+    ? 'The time to pay has run out, so this order will be cancelled.'
+    : 'We will be in touch about payment.'
+}
+
+export default function OrderDetailsPage() {
   const queryClient = useQueryClient()
-  const { showError, showSuccess } = useToast()
-  const orderId = parseInt(id || '0', 10)
+  const refreshOrders = useRefreshOrders()
+  const { showSuccess } = useToast()
+  const { data: order, isLoading, error } = useOrder()
+  const payment = usePaymentCheck(order)
 
-  const { data: order, isLoading, error } = useQuery({
-    queryKey: ['order', orderId],
-    queryFn: () => getOrder(orderId),
-    enabled: !!orderId
-  })
-
-  const cancelOrderMutation = useMutation({
-    mutationFn: () => cancelOrder(orderId),
-    onSuccess: () => {
-      showSuccess('Order cancelled successfully')
-      // Refetch the order to get updated status
-      queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+  const cancel = useSingleMutation({
+    mutationFn: cancelOrder,
+    onSuccess: (cancelled) => {
+      queryClient.setQueryData(queryKeys.orders.detail(cancelled.id), cancelled)
+      showSuccess('Order cancelled')
     },
-    onError: (error) => {
-      console.error('Failed to cancel order:', error)
-      showError('Failed to cancel order. Please try again.')
-    }
+    // Also after a failure: it usually means the order has moved on since this page loaded.
+    onSettled: refreshOrders,
   })
 
-  const handleCancelOrder = () => {
-    if (!window.confirm('Are you sure you want to cancel this order?')) {
-      return
+  if (isLoading) return <Loading />
+  if (!order) {
+    return <LoadError item="order" error={error} backTo="/orders" backLabel="Your orders" />
+  }
+
+  const handleCancel = () => {
+    const refund =
+      order.payment_status === 'PAID' ? ` We will refund ${formatPrice(order.total_amount)}.` : ''
+    if (window.confirm(`Cancel this order?${refund}`)) cancel.mutate(order.id)
+  }
+
+  const renderStatus = () => {
+    if (payment.isChecking) return <p>Checking your payment…</p>
+    if (payment.isLate) {
+      return <p>We have not heard about your payment yet. This can take a moment.</p>
     }
-    cancelOrderMutation.mutate()
-  }
-
-  const handleBackToOrders = () => {
-    navigate('/orders')
-  }
-
-  const handleContinueShopping = () => {
-    navigate('/products')
-  }
-
-  if (isLoading) {
     return (
-      <div className="order-details-page">
-        <div className="loading-container">
-          <div className="loading-spinner"></div>
-          <p>Loading order details...</p>
-        </div>
-      </div>
+      <>
+        {payment.isThanks && <h2 className="order-thanks">Thank you!</h2>}
+        <OrderStatusBadge order={order} />
+        <p>{describe(order)}</p>
+      </>
     )
   }
-
-  if (error || !order) {
-    return (
-      <div className="order-details-page">
-        <div className="error-container">
-          <h2>Order not found</h2>
-          <p>The order you're looking for doesn't exist or you don't have permission to view it.</p>
-          <button onClick={handleBackToOrders} className="order-back-button">
-            Back to Orders
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  const canCancel = order.status === 'PENDING' || order.status === 'CONFIRMED'
 
   return (
-    <div className="order-details-page">
-      <div className="order-details-header">
-        <div className="order-details-title-section">
-          <h1 className="order-details-title">Order #{order.id}</h1>
-          <p className="order-details-date">
-            Placed on {new Date(order.created_at).toLocaleDateString()}
-          </p>
+    <div className="page medium">
+      <PageTitle>{`Order #${order.id}`}</PageTitle>
+      <div className="page-header">
+        <div>
+          <h1>Order #{order.id}</h1>
+          <p>Placed on {formatDate(order.created_at)}</p>
         </div>
-        <div className="order-details-actions">
-          <button 
-            onClick={handleBackToOrders}
-            className="order-back-button"
-          >
-            Back to Orders
-          </button>
-          {canCancel && (
-            <button 
-              onClick={handleCancelOrder}
-              disabled={cancelOrderMutation.isPending}
-              className="order-cancel-button"
-            >
-              {cancelOrderMutation.isPending ? 'Cancelling...' : 'Cancel Order'}
-            </button>
-          )}
-        </div>
+        <Link to="/orders" className="text-link">
+          Your orders
+        </Link>
       </div>
 
-      <div className="order-details-content">
-        {/* Order Status */}
-        <div className="order-status-section">
-          <h2 className="order-section-title">Order Status</h2>
-          <div className="order-status-info">
-            <span className={`order-status-badge ${order.status.toLowerCase()}`}>
-              {order.status}
-            </span>
-            <p className="order-status-description">
-              {order.status === 'PENDING' && 'Your order is being processed.'}
-              {order.status === 'CONFIRMED' && 'Your order has been confirmed and is being prepared.'}
-              {order.status === 'SHIPPED' && 'Your order has been shipped and is on its way.'}
-              {order.status === 'DELIVERED' && 'Your order has been delivered.'}
-              {order.status === 'CANCELLED' && 'Your order has been cancelled.'}
+      <div className="card-stack">
+        <section className="card order-status" aria-label="Status">
+          <div role="status">{renderStatus()}</div>
+          {payment.isLate && (
+            <div>
+              {!payment.isCheckingAgain && (
+                <FormError
+                  error={payment.error}
+                  fallback="Could not reach the shop. Please try again."
+                />
+              )}
+              <button
+                onClick={() => payment.checkAgain()}
+                disabled={payment.isCheckingAgain}
+                className="button primary"
+              >
+                {payment.isCheckingAgain ? 'Checking…' : 'Check again'}
+              </button>
+            </div>
+          )}
+          {order.can_pay && !payment.isChecking && !payment.isLate && <PayButton order={order} />}
+          {order.status === 'CANCELLED' && <BuyAgainButton order={order} />}
+          {(order.carrier || order.tracking_number) && (
+            <p className="order-tracking">
+              Tracking: <TrackingLink order={order} />
             </p>
-          </div>
-        </div>
+          )}
+          <OrderProgress order={order} />
+        </section>
 
-        {/* Order Items */}
-        <div className="order-items-section">
-          <h2 className="order-section-title">Items Ordered</h2>
-          <div className="order-items-list">
-            {order.items.map((item: OrderItem, index: number) => (
-              <div key={index} className="order-item-detail">
-                <div className="order-item-info">
-                  <h3 className="order-item-name">{item.product_name}</h3>
-                  <p className="order-item-price">${item.price.toFixed(2)} each</p>
-                </div>
-                <div className="order-item-quantity">
-                  <span>Qty: {item.quantity}</span>
-                </div>
-                <div className="order-item-total">
-                  ${(item.price * item.quantity).toFixed(2)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <OrderSections order={order} />
 
-        {/* Order Summary */}
-        <div className="order-summary-section">
-          <h2 className="order-section-title">Order Summary</h2>
-          <div className="order-summary-details">
-            <div className="order-summary-line">
-              <span>Subtotal</span>
-              <span>${order.total_amount.toFixed(2)}</span>
-            </div>
-            <div className="order-summary-line">
-              <span>Shipping</span>
-              <span>Free</span>
-            </div>
-            <div className="order-summary-line">
-              <span>Tax</span>
-              <span>Included</span>
-            </div>
-            <div className="order-summary-divider">
-              <div className="order-summary-total">
-                <span>Total</span>
-                <span>${order.total_amount.toFixed(2)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <section className="card" aria-label="Total">
+          <OrderSummary {...order} />
+        </section>
 
-        {/* Shipping Address */}
-        <div className="order-shipping-section">
-          <h2 className="order-section-title">Shipping Address</h2>
-          <div className="shipping-address-details">
-            <p>{order.shipping_address.street}</p>
-            <p>
-              {order.shipping_address.city}, {order.shipping_address.state} {order.shipping_address.zip_code}
-            </p>
-            <p>{order.shipping_address.country}</p>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="order-details-actions-bottom">
-          <button 
-            onClick={handleBackToOrders}
-            className="order-action-button secondary"
-          >
-            Back to Orders
-          </button>
-          <button 
-            onClick={handleContinueShopping}
-            className="order-action-button primary"
-          >
-            Continue Shopping
-          </button>
+        <div className="order-cancel">
+          <FormError
+            error={cancel.error}
+            fallback="Could not cancel the order. Please try again."
+          />
+          {order.can_cancel && !payment.isChecking && (
+            <button onClick={handleCancel} disabled={cancel.isPending} className="text-link">
+              {cancel.isPending ? 'Cancelling…' : 'Cancel this order'}
+            </button>
+          )}
         </div>
       </div>
     </div>
   )
 }
-
-export default OrderDetailsPage

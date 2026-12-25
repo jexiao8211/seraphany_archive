@@ -1,66 +1,34 @@
-"""
-Uploads router - handles file uploads for product images
-"""
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
-from typing import List
+"""Product image uploads."""
 
-from ..storage import storage_service
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+
+from .. import storage
 from ..dependencies import get_admin_user
-from ..schemas import ImageUploadResponse, UserResponse
+from ..schemas import MAX_IMAGES, ImageUploadResponse
+from ..storage import InvalidImage, save_product_image
 
 router = APIRouter(prefix="/upload", tags=["Uploads"])
 
 
-@router.post("/product-images", response_model=ImageUploadResponse, status_code=status.HTTP_201_CREATED)
-async def upload_product_images(
-    files: List[UploadFile] = File(...),
-    current_user: UserResponse = Depends(get_admin_user)
-):
-    """
-    Upload product images (admin only).
-    Accepts multiple image files with validation.
-    """
-    if not files:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No files provided"
-        )
-    
-    uploaded_paths: List[str] = []
-    errors: List[str] = []
-    
+@router.post(
+    "/product-images",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(get_admin_user)],
+)
+def upload_product_images(files: list[UploadFile]) -> ImageUploadResponse:
+    """Save the valid images and report the rest. Fails only if none could be saved."""
+    if len(files) > MAX_IMAGES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"At most {MAX_IMAGES} photos at a time")
+    uploaded_paths: list[str] = []
+    errors: list[str] = []
     for file in files:
+        # One byte past the limit is enough to know a file is too large.
+        content = file.file.read(storage.MAX_FILE_SIZE + 1)
         try:
-            # Read file content
-            content = await file.read()
-            
-            # Validate file
-            is_valid, error_msg = storage_service.validate_image_file(
-                file.filename or "unknown",
-                len(content)
-            )
-            
-            if not is_valid:
-                errors.append(f"{file.filename}: {error_msg}")
-                continue
-            
-            # Save file
-            url_path = storage_service.save_image(content, file.filename or "image.jpg", "products")
-            uploaded_paths.append(url_path)
-            
-        except Exception as e:
-            errors.append(f"{file.filename}: Upload failed - {str(e)}")
-    
-    if errors and not uploaded_paths:
-        # All uploads failed
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"All uploads failed: {'; '.join(errors)}"
-        )
-    
-    return ImageUploadResponse(
-        uploaded_paths=uploaded_paths,
-        errors=errors,
-        message=f"Successfully uploaded {len(uploaded_paths)} file(s)"
-    )
+            uploaded_paths.append(save_product_image(content))
+        except InvalidImage as error:
+            errors.append(f"{file.filename}: {error}")
 
+    if not uploaded_paths:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"All uploads failed: {'; '.join(errors)}")
+    return ImageUploadResponse(uploaded_paths=uploaded_paths, errors=errors)

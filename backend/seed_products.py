@@ -1,20 +1,21 @@
-"""
-Seed script to add sample products to the database
-Run this with: poetry run python seed_products.py (from backend directory)
-"""
-from app.database import DatabaseService
+"""Add sample products to the database.
 
-def seed_products():
-    db = DatabaseService()
-    
+Run from the backend directory: poetry run python seed_products.py
+"""
+
+from app.database import SessionLocal
+from app.models import Product
+
+
+def seed_products() -> None:
     products = [
         {
             "name": "Vintage Floral Dress",
             "description": "Beautiful 1960s floral print dress in excellent condition",
             "price": 89.99,
+            "stock": 3,
             "category": "dresses",
             "images": ["https://placehold.co/400x400/e8d5c4/8b4513?text=Floral+Dress"],
-            "is_available": True
         },
         {
             "name": "Classic Leather Handbag",
@@ -22,7 +23,6 @@ def seed_products():
             "price": 125.00,
             "category": "bags",
             "images": ["https://placehold.co/400x400/c9b8a8/5d4e37?text=Leather+Bag"],
-            "is_available": True
         },
         {
             "name": "Retro Sunglasses",
@@ -30,7 +30,6 @@ def seed_products():
             "price": 45.00,
             "category": "accessories",
             "images": ["https://placehold.co/400x400/f5e6d3/333333?text=Sunglasses"],
-            "is_available": True
         },
         {
             "name": "Vintage High Heels",
@@ -38,7 +37,6 @@ def seed_products():
             "price": 65.00,
             "category": "shoes",
             "images": ["https://placehold.co/400x400/d4b896/8b0000?text=Heels"],
-            "is_available": True
         },
         {
             "name": "Bohemian Maxi Dress",
@@ -46,7 +44,6 @@ def seed_products():
             "price": 95.00,
             "category": "dresses",
             "images": ["https://placehold.co/400x400/f0e5d8/654321?text=Maxi+Dress"],
-            "is_available": True
         },
         {
             "name": "Pearl Necklace",
@@ -54,17 +51,14 @@ def seed_products():
             "price": 150.00,
             "category": "accessories",
             "images": ["https://placehold.co/400x400/faf0e6/daa520?text=Pearl+Necklace"],
-            "is_available": True
         },
     ]
-    
-    print("Adding sample products...")
-    for product_data in products:
-        product = db.create_product(product_data)
-        print(f"[OK] Added: {product['name']}")
-    
-    print(f"\n[SUCCESS] Successfully added {len(products)} products!")
+
+    with SessionLocal() as db:
+        db.add_all(Product(**product) for product in products)
+        db.commit()
+    print(f"Added {len(products)} products.")
+
 
 if __name__ == "__main__":
     seed_products()
-
