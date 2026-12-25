@@ -3,6 +3,9 @@
 Nothing here touches the database. ordering.py decides what a payment means for an order.
 """
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -21,6 +24,8 @@ CURRENCY = "usd"
 MIN_TOTAL = Decimal("0.50")  # Stripe takes no smaller card payment in dollars
 # Stripe's shortest allowed time is 30 minutes. One more covers a slow request.
 PAYMENT_WINDOW = timedelta(minutes=31)
+STRIPE_TIMEOUT = 10  # seconds. Someone is looking at a page that doesn't load meanwhile.
+STRIPE_REQUESTS_AT_ONCE = 10  # well below database.REQUESTS_AT_ONCE
 
 SessionState = Literal["open", "complete", "expired"]
 RefundState = Literal["processing", "succeeded", "failed"]
@@ -28,6 +33,10 @@ RefundState = Literal["processing", "succeeded", "failed"]
 
 class PaymentError(Exception):
     """The provider refused, or could not be reached. The message is for logs and admins."""
+
+
+class UnknownSessionError(PaymentError):
+    """The provider has no such payment page, for instance because it was made with test keys."""
 
 
 @dataclass(frozen=True)
@@ -51,8 +60,9 @@ class RefundResult:
     id: str | None  # unknown when the provider only says that the money already went back
     payment_ref: str | None
     state: RefundState
-    amount: int  # cents
     error: str | None = None
+    # Cents given back for this payment by all its refunds together. Only get_refund looks it up.
+    total: int = 0
 
 
 class Provider(Protocol):
@@ -69,22 +79,50 @@ class Provider(Protocol):
         """The session that a payment was made in."""
         ...
 
-    def refund(self, payment_ref: str, amount: Decimal, key: str) -> RefundResult:
+    def refund(self, payment_ref: str, key: str) -> RefundResult:
         """Give back everything not given back yet. The same key never does it twice."""
         ...
 
-    def get_refund(self, refund_id: str) -> RefundResult: ...
+    def get_refund(self, refund_id: str) -> RefundResult:
+        """One refund, with the total given back for its payment.
+
+        It only counts as succeeded once no other refund of that payment is on its way.
+        """
+        ...
 
 
 def to_cents(amount: Decimal) -> int:
     return int((amount * 100).to_integral_exact())
 
 
+_stripe_places = threading.BoundedSemaphore(STRIPE_REQUESTS_AT_ONCE)
+
+
+@contextmanager
+def _asking_stripe() -> Iterator[None]:
+    """Around every request to Stripe.
+
+    When Stripe hangs, only a few visitors may wait for it, so that the rest of the shop goes on.
+    """
+    if not _stripe_places.acquire(timeout=1):
+        raise PaymentError("Too many requests are waiting for Stripe")
+    try:
+        yield
+    except stripe.StripeError as error:
+        raise PaymentError(str(error)) from error
+    finally:
+        _stripe_places.release()
+
+
 class StripeProvider:
     name = "stripe"
 
     def __init__(self, secret_key: str) -> None:
-        self.client = stripe.StripeClient(secret_key, max_network_retries=2)
+        self.client = stripe.StripeClient(
+            secret_key,
+            max_network_retries=1,
+            http_client=stripe.RequestsClient(timeout=STRIPE_TIMEOUT),
+        )
 
     def open_session(self, order: Order) -> PaymentSession:
         assert order.checkout_key
@@ -111,55 +149,66 @@ class StripeProvider:
             "metadata": {"order": str(order.id)},
             "payment_intent_data": {"description": f"Order #{order.id}"},
         }
-        try:
+        with _asking_stripe():
             return _session(self.client.v1.checkout.sessions.create(params))
-        except stripe.StripeError as error:
-            raise PaymentError(str(error)) from error
 
     def get_session(self, session_id: str) -> PaymentSession:
-        try:
-            return _session(self.client.v1.checkout.sessions.retrieve(session_id))
-        except stripe.StripeError as error:
-            raise PaymentError(str(error)) from error
+        with _asking_stripe():
+            try:
+                return _session(self.client.v1.checkout.sessions.retrieve(session_id))
+            except stripe.InvalidRequestError as error:
+                if error.code == "resource_missing":
+                    raise UnknownSessionError(str(error)) from error
+                raise
 
     def close_session(self, session_id: str) -> PaymentSession:
-        try:
-            return _session(self.client.v1.checkout.sessions.expire(session_id))
-        except stripe.InvalidRequestError:
-            session = self.get_session(session_id)  # no longer open: paid or expired a moment ago
-            if session.status == "open":
-                raise PaymentError("The payment could not be stopped") from None
-            return session
-        except stripe.StripeError as error:
-            raise PaymentError(str(error)) from error
+        with _asking_stripe():
+            try:
+                return _session(self.client.v1.checkout.sessions.expire(session_id))
+            except stripe.InvalidRequestError:
+                pass  # no longer open: paid or expired a moment ago, or not known at all
+        session = self.get_session(session_id)
+        if session.status == "open":
+            raise PaymentError("The payment could not be stopped")
+        return session
 
     def find_session(self, payment_ref: str) -> PaymentSession | None:
-        try:
+        with _asking_stripe():
             found = self.client.v1.checkout.sessions.list(
                 {"payment_intent": payment_ref, "limit": 1}
             )
-        except stripe.StripeError as error:
-            raise PaymentError(str(error)) from error
-        return _session(found.data[0]) if found.data else None
+            return _session(found.data[0]) if found.data else None
 
-    def refund(self, payment_ref: str, amount: Decimal, key: str) -> RefundResult:
-        try:
-            # No amount: after a partial refund on Stripe's website, the full one is too much.
-            return _refund(
-                self.client.v1.refunds.create(
-                    {"payment_intent": payment_ref}, {"idempotency_key": key}
+    def refund(self, payment_ref: str, key: str) -> RefundResult:
+        with _asking_stripe():
+            try:
+                # No amount: after a partial refund on Stripe's website, the full one is too much.
+                return _refund(
+                    self.client.v1.refunds.create(
+                        {"payment_intent": payment_ref}, {"idempotency_key": key}
+                    )
                 )
-            )
-        except stripe.StripeError as error:
-            if error.code == "charge_already_refunded":  # an earlier try got through after all
-                return RefundResult(None, payment_ref, "succeeded", to_cents(amount))
-            raise PaymentError(str(error)) from error
+            except stripe.InvalidRequestError as error:
+                if error.code == "charge_already_refunded":  # an earlier try got through after all
+                    return RefundResult(None, payment_ref, "succeeded")
+                raise
 
     def get_refund(self, refund_id: str) -> RefundResult:
-        try:
-            return _refund(self.client.v1.refunds.retrieve(refund_id))
-        except stripe.StripeError as error:
-            raise PaymentError(str(error)) from error
+        with _asking_stripe():
+            refund = _refund(self.client.v1.refunds.retrieve(refund_id))
+            if refund.payment_ref is None:
+                return refund
+            same_payment = self.client.v1.refunds.list(
+                {"payment_intent": refund.payment_ref, "limit": 100}
+            )
+            total = 0
+            for other in same_payment.auto_paging_iter():
+                state = _refund(other).state
+                if state != "failed":
+                    total += other.amount
+                if state == "processing" and refund.state == "succeeded":
+                    refund = replace(refund, state="processing")
+            return replace(refund, total=total)
 
 
 def _line(name: str, price: Decimal, quantity: int = 1) -> "SessionCreateParamsLineItem":
@@ -210,7 +259,6 @@ def _refund(refund: stripe.Refund) -> RefundResult:
         id=refund.id,
         payment_ref=_id_of(refund.payment_intent),
         state=states.get(refund.status, "processing"),
-        amount=refund.amount,
         error=getattr(refund, "failure_reason", None),
     )
 
@@ -256,8 +304,8 @@ class DemoProvider:
     def find_session(self, payment_ref: str) -> PaymentSession | None:
         return None
 
-    def refund(self, payment_ref: str, amount: Decimal, key: str) -> RefundResult:
-        return RefundResult(f"demo-{key}"[:255], payment_ref, "succeeded", to_cents(amount))
+    def refund(self, payment_ref: str, key: str) -> RefundResult:
+        return RefundResult(f"demo-{key}"[:255], payment_ref, "succeeded")
 
     def get_refund(self, refund_id: str) -> RefundResult:
         raise PaymentError("Demo refunds finish at once")

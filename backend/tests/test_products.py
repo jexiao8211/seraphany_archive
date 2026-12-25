@@ -11,7 +11,7 @@ NEW_PRODUCT = {
     "description": "Beautiful",
     "price": 1500.5,
     "category": "dresses",
-    "images": ["/uploads/products/a.webp", "https://example.com/b.jpg"],
+    "images": ["https://example.com/a.jpg", "https://example.com/b.jpg"],
     "stock": 3,
 }
 

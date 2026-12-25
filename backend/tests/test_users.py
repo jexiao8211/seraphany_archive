@@ -282,6 +282,23 @@ def test_guesses_from_many_addresses_are_limited_too(client, clock, monkeypatch)
     assert guess(100) == 429
 
 
+@pytest.mark.parametrize("path, tries", [("login", 50), ("forgot-password", 10)])
+def test_one_visitor_cannot_go_through_many_accounts(client, clock, monkeypatch, path, tries):
+    monkeypatch.setattr("app.routers.auth.authenticate", lambda *_: None)  # hashing is slow
+
+    def send(number: int, address: str) -> int:
+        visitor = TestClient(app, base_url="http://testserver/api", client=(address, 1))
+        body = {"email": f"{number}@example.com", "password": "guess"}
+        return visitor.post(f"/auth/{path}", json=body).status_code
+
+    # With IPv6 one visitor has a whole block of addresses.
+    assert 429 not in {send(number, f"2001:db8::{number}") for number in range(tries)}
+    assert send(tries, "2001:db8:0:0:ffff::1") == 429
+    assert send(tries, "2001:db8:0:1::1") != 429
+    # An IPv4 address written as IPv6 is not one of a block.
+    assert 429 not in {send(number, f"::ffff:10.0.0.{number}") for number in range(tries + 1)}
+
+
 @pytest.mark.parametrize(
     "path, body, tries",
     [

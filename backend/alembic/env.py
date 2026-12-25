@@ -1,8 +1,9 @@
 import os
+import re
 from logging.config import fileConfig
 
 from dotenv import load_dotenv
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 from alembic import context
 from app.models import Base
@@ -23,8 +24,9 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 # The database always comes from DATABASE_URL. "%" is doubled because Alembic's config
-# treats it as interpolation, and URL-encoded passwords contain it.
-database_url = os.environ["DATABASE_URL"]
+# treats it as interpolation, and URL-encoded passwords contain it. Some hosts write postgres://,
+# which SQLAlchemy doesn't know.
+database_url = re.sub(r"^postgres://", "postgresql://", os.environ["DATABASE_URL"])
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
@@ -74,6 +76,8 @@ def run_migrations_online() -> None:
         context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
+            # When two copies start at once, the second waits here and finds nothing left to do.
+            connection.execute(text("SELECT pg_advisory_xact_lock(20251224)"))
             context.run_migrations()
 
 

@@ -44,7 +44,7 @@ def run_once(sessions: sessionmaker[Session] = SessionLocal, *, hourly: bool = T
         emails.send_queued,
     ]
     if hourly:
-        jobs += [delete_old_records, storage.delete_unused_images]
+        jobs += [delete_old_records, storage.clean_up_images]
     for job in jobs:
         try:
             with sessions() as db:

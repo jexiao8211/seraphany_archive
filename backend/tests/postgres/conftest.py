@@ -31,7 +31,14 @@ from sqlalchemy.orm import sessionmaker
 from app.config import settings
 from app.main import app
 from app.models import Base, Email, Order, OrderStatus, Product, utcnow
-from app.payments import CURRENCY, PAYMENT_WINDOW, PaymentSession, RefundResult, to_cents
+from app.payments import (
+    CURRENCY,
+    PAYMENT_WINDOW,
+    PaymentSession,
+    RefundResult,
+    UnknownSessionError,
+    to_cents,
+)
 
 from ..conftest import ADDRESS
 
@@ -257,6 +264,7 @@ class Bank:
         self.lock = threading.Lock()
         self.sessions: dict[str, PaymentSession] = {}
         self.refunds: dict[str, RefundResult] = {}  # by key
+        self.given_back: dict[str, int] = {}  # cents, by refund id
         self.asked: list[str] = []  # the key of every refund request
         self.refund_state = "succeeded"
         self.before: dict[str, Any] = {}
@@ -267,6 +275,7 @@ class Bank:
 
     @_call
     def open_session(self, order):
+        assert order.items and order.user.email  # the real payment page shows them
         session_id = f"session-{len(self.sessions) + 1}"
         self.sessions[session_id] = PaymentSession(
             provider=self.name,
@@ -284,6 +293,8 @@ class Bank:
 
     @_call
     def get_session(self, session_id):
+        if session_id not in self.sessions:
+            raise UnknownSessionError(session_id)
         return self.sessions[session_id]
 
     @_call
@@ -297,16 +308,28 @@ class Bank:
         return next((s for s in self.sessions.values() if s.payment_ref == payment_ref), None)
 
     @_call
-    def refund(self, payment_ref, amount, key):
+    def refund(self, payment_ref, key):
         self.asked.append(key)
-        new = RefundResult(f"re-{key}", payment_ref, self.refund_state, to_cents(amount))
-        return self.refunds.setdefault(key, new)
+        if key not in self.refunds:
+            paid = next(s.amount for s in self.sessions.values() if s.payment_ref == payment_ref)
+            refund = RefundResult(f"re-{key}", payment_ref, self.refund_state)
+            self.given_back[refund.id] = paid - self._total_given_back(payment_ref)
+            self.refunds[key] = refund
+        return self.refunds[key]
 
     @_call
     def get_refund(self, refund_id):
-        return next(refund for refund in self.refunds.values() if refund.id == refund_id)
+        refund = next(refund for refund in self.refunds.values() if refund.id == refund_id)
+        return replace(refund, total=self._total_given_back(refund.payment_ref))
 
     # What happens at the bank.
+
+    def _total_given_back(self, payment_ref: str) -> int:
+        return sum(
+            self.given_back[refund.id]
+            for refund in self.refunds.values()
+            if refund.payment_ref == payment_ref and refund.state != "failed"
+        )
 
     def _change(self, session_id, **changes):
         self.sessions[session_id] = replace(self.sessions[session_id], **changes)
@@ -331,7 +354,7 @@ class Bank:
         """Cents received for an order and not given back."""
         paid = [s for s in self.sessions.values() if s.is_paid and s.reference == reference]
         refs = {session.payment_ref for session in paid}
-        given_back = sum(r.amount for r in self.refunds.values() if r.payment_ref in refs)
+        given_back = sum(self._total_given_back(ref) for ref in refs)
         return sum(session.amount for session in paid) - given_back
 
 

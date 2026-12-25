@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app import main
+from app import main, storage
 from app.config import settings
 from app.database import get_db
 
@@ -222,15 +222,16 @@ def test_files_of_the_website(production, path, text):
 
 
 def test_files_that_never_change_are_kept_for_long(production):
-    (settings.upload_dir / "photo.webp").write_text("a photo")
-    for path in ("/assets/app.js", "/uploads/photo.webp"):
+    (storage.PRODUCTS_DIR / "photo.webp").write_text("a photo")
+    for path in ("/assets/app.js", "/uploads/products/photo.webp"):
         assert "immutable" in production.get(path).headers["cache-control"]
-    for path in ("/assets/nope.js", "/uploads/nope.webp"):  # it may be there tomorrow
+    assert production.get("/uploads/products/photo.webp").headers["content-type"] == "image/webp"
+    for path in ("/assets/nope.js", "/uploads/products/nope.webp"):  # it may be there tomorrow
         response = production.get(path)
         assert response.status_code == 404 and "cache-control" not in response.headers
 
 
-@pytest.mark.parametrize("path", ["/nope.png", "/assets/nope.js", "/uploads/nope.webp"])
+@pytest.mark.parametrize("path", ["/nope.png", "/assets/nope.js", "/uploads/products/nope.webp"])
 def test_a_missing_file_is_not_answered_with_the_page(production, path):
     assert production.get(path).status_code == 404
 
@@ -242,7 +243,7 @@ def test_monitors_that_only_ask_for_the_headers(production):
 @pytest.mark.parametrize("up", ["..%2f", "%2e%2e%2f", "..%5c", "%2e%2e/", "assets%2f..%2f..%2f"])
 @pytest.mark.parametrize("file", ["secret.txt", "dist-private%2fsecret.txt"])
 def test_files_outside_the_website_stay_private(production, up, file):
-    for start in ("/", "/assets/", "/assets/..%2f", "/uploads/"):
+    for start in ("/", "/assets/", "/assets/..%2f", "/uploads/products/"):
         response = production.get(start + up + file)
         assert response.status_code == 404 and "secret" not in response.text
 

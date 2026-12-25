@@ -172,6 +172,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("email", sa.String(320), nullable=False, unique=True),
         sa.Column("unsubscribe_token", sa.String(64), nullable=False, unique=True),
+        sa.Column("is_subscribed", sa.Boolean, nullable=False),
         sa.Column("created_at", TIME, nullable=False),
     )
 

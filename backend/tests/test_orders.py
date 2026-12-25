@@ -41,6 +41,19 @@ def test_quote_adds_shipping_and_tax(client, db, make_product):
     assert amounts(quote(country="FR")) == (100, 35, 0, 135)
 
 
+def test_the_cheapest_shipping_is_suggested(client, db, make_product):
+    db.query(ShippingRate).delete()
+    db.add(ShippingRate(name="Post", countries=[], price=8))
+    db.add(ShippingRate(name="Courier", countries=[], price=20, free_over=150))
+    db.commit()
+    dress = make_product(price=100, stock=2)
+    for quantity, names in [(1, ["Post", "Courier"]), (2, ["Courier", "Post"])]:
+        body = {"items": [{"product_id": dress, "quantity": quantity}], "country": "FR"}
+        quote = client.post("/orders/quote", json=body).json()
+        assert [option["name"] for option in quote["shipping_options"]] == names
+        assert quote["shipping_rate_id"] == quote["shipping_options"][0]["id"]
+
+
 def test_quote_reports_what_is_left(client, make_product):
     one, gone = make_product(stock=1), make_product(is_available=False)
     items = [{"product_id": i, "quantity": 2} for i in (one, gone, 999)]
@@ -291,6 +304,7 @@ def test_orders_from_before_stock_existed(
 
     order = client.get(f"/orders/{old.id}", headers=customer).json()
     assert (order["status"], order["can_pay"], order["can_cancel"]) == ("PENDING", False, True)
+    assert order["pay_until"] is None
     assert client.post(f"/orders/{old.id}/pay", headers=customer).status_code == 409
     paid = client.post(f"/admin/orders/{old.id}/mark-paid", headers=admin).json()
     assert (paid["status"], paid["payment_status"]) == ("CONFIRMED", "PAID")

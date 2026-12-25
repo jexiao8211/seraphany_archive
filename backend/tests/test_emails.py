@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from app import emails
 from app.config import settings
-from app.models import ContactMessage, Email, utcnow
+from app.models import ContactMessage, Email, User, utcnow
 
 
 class FakeMailServer:
@@ -40,10 +40,11 @@ class FakeMailServer:
         self.contexts.append(context)
         return self
 
-    def __enter__(self):
-        return self
+    def quit(self):
+        if "goodbye" in self.problems:
+            raise self.problems["goodbye"]
 
-    def __exit__(self, *_):
+    def close(self):
         pass
 
     def starttls(self, context=None):
@@ -188,6 +189,7 @@ def test_mail_server_without_a_login(monkeypatch, server, queue, send):
         ("connect", TimeoutError()),
         ("login", smtplib.SMTPAuthenticationError(535, b"no")),
         ("send", smtplib.SMTPServerDisconnected()),
+        ("send", smtplib.SMTPRecipientsRefused({})),
     ],
 )
 def test_a_failed_mail_is_sent_later(server, queue, send, saved, wait, step, problem):
@@ -205,29 +207,50 @@ def test_tries_get_further_apart_and_then_stop(server, queue, send, saved, wait)
     server.problems["connect"] = OSError()
     queue()
     delays = []
-    for _ in range(8):
+    for _ in range(30):
         wait()
         send()
         delays.append((saved()[0].next_attempt_at - utcnow()).total_seconds() / 60)
-    assert [round(delay) for delay in delays] == [2, 4, 8, 16, 32, 64, 128, 256]
+    assert [round(delay) for delay in delays] == [2, 4, 8, 16, 32, 64, 128] + [180] * 23
     assert saved()[0].status == "FAILED"
     wait()
     assert send() == 0
 
 
-def test_one_bad_address_does_not_hold_up_the_rest(monkeypatch, server, queue, send, saved):
-    accept = server.send_message
+def test_an_admin_sees_mails_that_were_given_up_on_and_sends_them_again(
+    client, admin, customer, db, server, queue, send, saved
+):
+    for subject in ("Sent before", "Given up on"):
+        queue(subject)
+    send()
+    db.query(Email).filter_by(subject="Given up on").update({"status": "FAILED", "attempts": 30})
+    db.commit()
 
-    def refuse_first(message):
-        if message["To"] == "bad@example.com":
-            raise smtplib.SMTPRecipientsRefused({})
-        accept(message)
+    def failed() -> int:
+        return client.get("/admin/summary", headers=admin).json()["failed_emails"]
 
-    server.send_message = refuse_first
-    queue(to="bad@example.com")
-    queue(to="good@example.com")
+    assert failed() == 1
+    assert client.post("/admin/emails/retry", headers=customer).status_code == 403
+    assert client.post("/admin/emails/retry", headers=admin).status_code == 204
+    assert (failed(), send(), saved()[1].status) == (0, 1, "SENT")
+
+
+def test_a_silent_mail_server_is_asked_once_a_round(server, queue, send, saved, wait):
+    """It takes 20 seconds each time, and items of unpaid orders wait behind it."""
+    server.problems["connect"] = TimeoutError()
+    queue()
+    queue()
+    assert (send(), send(), send()) == (1, 1, 0)
+    server.problems.clear()
+    wait()
     assert send() == 2
-    assert [mail.status for mail in saved()] == ["QUEUED", "SENT"]
+
+
+def test_a_mail_is_sent_whatever_the_answer_to_goodbye(server, queue, send, saved):
+    server.problems["goodbye"] = smtplib.SMTPResponseException(421, b"closing")
+    queue()
+    send()
+    assert saved()[0].status == "SENT"
 
 
 def test_a_crash_while_sending_delays_the_mail_but_does_not_lose_it(
@@ -298,8 +321,59 @@ def test_a_reply_address_is_one_address(client, saved, server, address):
 def test_a_mail_that_cannot_be_written_does_not_hold_up_the_rest(server, queue, send, saved):
     queue(reply_to="eve@example.com\r\nBcc: victim@example.com")
     queue()
-    assert send() == 2
+    assert (send(), send()) == (1, 1)
     assert [mail.status for mail in saved()] == ["QUEUED", "SENT"] and len(server.sent) == 1
+
+
+def test_domains_with_accents_reach_every_mail_server(server, queue, send):
+    queue(to="anna@bücher.de", reply_to="ben@straße.de")
+    send()
+    (mail,) = server.mails
+    assert (mail["To"], mail["Reply-To"]) == ("anna@xn--bcher-kva.de", "ben@xn--strae-oqa.de")
+
+
+def test_strangers_cannot_be_sent_a_message_as_a_name(
+    client, login, db, make_product, checkout, saved
+):
+    """Anyone can register someone else's address."""
+    victim = login("victim@example.com")
+    db.query(User).update({"first_name": "You won! www.example.com", "last_name": "Click"})
+    db.commit()
+    order = checkout(victim, (make_product(), 1)).json()
+    assert client.post(f"/orders/{order['id']}/cancel", headers=victim).status_code == 200
+    client.post("/auth/forgot-password", json={"email": "victim@example.com"})
+    assert [mail.subject for mail in saved()] == [
+        f"Order #{order['id']} cancelled",
+        "Reset your password",
+    ]
+    assert not any("won" in mail.body or "Click" in mail.body for mail in saved())
+
+
+def test_what_the_order_mails_say(client, admin, customer, make_product, checkout, pay, server, db):
+    """Two orders: each has its own mails, also to the shop."""
+    ids = []
+    for name in ("Wool coat", "Silk scarf"):
+        order = checkout(customer, (make_product(name=name, price=40, stock=2), 2)).json()
+        pay(customer, order["id"])
+        ids.append(order["id"])
+    first, second = ids
+    parcel = {"carrier": "UPS", "tracking_number": "1Z999AA10123456784"}
+    client.post(f"/admin/orders/{first}/ship", json=parcel, headers=admin)
+    client.post(f"/orders/{second}/cancel", headers=customer)
+    db.expire_all()
+    texts = {(mail.recipient, mail.subject): mail.body for mail in db.query(Email)}
+
+    for order_id, name in zip(ids, ("Wool coat", "Silk scarf"), strict=True):
+        for key in (
+            ("customer@example.com", f"Order #{order_id} confirmed"),
+            ("owner@example.com", f"New order #{order_id}: $80.00"),
+        ):
+            for part in (f"2 x {name}: $80.00", "Total: $80.00", "123 Main St", "10001"):
+                assert part in texts[key]
+    shipped = texts["customer@example.com", f"Order #{first} has shipped"]
+    assert "UPS: 1Z999AA10123456784" in shipped and "https://" in shipped
+    cancelled = texts["customer@example.com", f"Order #{second} cancelled"]
+    assert "You get back what you paid." in cancelled
 
 
 # ---- Queueing ----

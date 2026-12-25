@@ -4,8 +4,6 @@ check_books() is what must always hold: every item is either in the shop or in a
 shop keeps money for the orders it will send and for no others.
 """
 
-from decimal import Decimal
-
 import pytest
 from sqlalchemy import text
 
@@ -232,16 +230,19 @@ def test_the_same_message_twice_at_once(
 
 
 def test_a_repeated_message_takes_over_when_the_first_fails(
-    buy, bank, start_paying, webhook, meanwhile, customer, make_product, order
+    buy, bank, start_paying, webhook, meanwhile, customer, make_product, order, monkeypatch
 ):
     order_id = buy(customer, make_product())
     session_id = start_paying(customer, order_id)
     bank.pay(session_id)
 
-    def fail():
+    settle = ordering.settle
+
+    def fail_once(*_):
+        monkeypatch.setattr(ordering, "settle", settle)
         raise RuntimeError("the server stopped here")
 
-    bank.after["get_session"] = fail
+    monkeypatch.setattr(ordering, "settle", fail_once)
     race = meanwhile(
         lambda: webhook(PAID, session_id, "evt-1"),
         lambda: webhook(PAID, session_id, "evt-1"),
@@ -293,7 +294,7 @@ def test_two_messages_about_a_refund_made_at_the_bank(
 ):
     dress = make_product()
     order_id = paid_order(customer, dress)
-    bank.refund("pi-session-1", Decimal(100), "made-by-hand")
+    bank.refund("pi-session-1", "made-by-hand")
     race = meanwhile(
         lambda: webhook("refund.created", "re-made-by-hand"),
         lambda: webhook(REFUND, "re-made-by-hand"),
@@ -429,3 +430,54 @@ def test_nothing_is_locked_while_the_bank_is_asked(
     with session_factory() as db:
         assert ordering.release_expired(db) == 1
     assert bank.open_sessions() == []
+
+
+def test_no_database_connection_waits_for_the_bank(
+    send, engine, bank, buy, start_paying, webhook, expire, session_factory, customer, admin,
+    make_product, db,
+):  # fmt: skip
+    """Or a bank that doesn't answer takes the whole shop down with it."""
+    in_use = []
+    bank.on_every_call = lambda: in_use.append(engine.pool.checkedout())
+    dress = make_product(stock=9)
+    db.rollback()  # the fixtures' own connection
+
+    def new_order() -> str:
+        return f"/orders/{buy(customer, dress)}"
+
+    def check(calls: int, response=None) -> None:
+        """The bank was asked this often since the last check, and nothing was in use then."""
+        assert response is None or response.status_code == 200, response.text
+        assert in_use == [0] * calls
+        in_use.clear()
+
+    paid = new_order()
+    check(1, send(f"{paid}/pay", customer))
+    check(1, send(f"{paid}/pay", customer))  # finds the same page again
+    check(1, send(f"{paid}/check-payment", customer))
+    bank.pay("session-1")
+    check(1, webhook(PAID, "session-1"))
+    bank.refund_state = "failed"
+    check(1, send(f"{paid}/cancel", customer))
+    bank.refund_state = "succeeded"
+    check(1, send(f"/admin{paid}/retry-refund", admin))
+    check(2, webhook(REFUND, "re-refund-pi-session-1-2"))
+
+    by_hand = new_order()
+    check(1, send(f"{by_hand}/pay", customer))
+    check(2, send(f"/admin{by_hand}/mark-paid", admin))
+
+    cancelled = new_order()
+    check(1, send(f"{cancelled}/pay", customer))
+    with bank.lock:
+        bank.sessions["session-unknown"] = bank.sessions.pop("session-3")
+    check(2, send(f"{cancelled}/pay", customer))  # the bank doesn't know the page, so a new one
+    check(1, send(f"{cancelled}/cancel", customer))
+
+    clicked_twice = new_order()
+    bank.after["open_session"] = lambda: send(f"{clicked_twice}/pay", customer)
+    check(4, send(f"{clicked_twice}/pay", customer))
+    expire(int(clicked_twice.rsplit("/", 1)[1]))
+    with session_factory() as sweeper:
+        assert ordering.release_expired(sweeper) == 1
+    check(1)

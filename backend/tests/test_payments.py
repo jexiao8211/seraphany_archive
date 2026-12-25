@@ -1,23 +1,27 @@
 """Paying with Stripe. The real Stripe library runs; only the network under it is pretend."""
 
-import functools
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from urllib.parse import parse_qsl, urlparse
 
 import pytest
+import requests
 import stripe
 from pydantic import SecretStr
+from sqlalchemy import event
 
 from app import maintenance
 from app.config import settings
-from app.models import Order, PaymentEvent, Product, Refund, ShippingRate, TaxRate, utcnow
-from app.payments import to_cents
+from app.models import GRACE, Order, PaymentEvent, Product, Refund, ShippingRate, TaxRate, utcnow
+from app.payments import STRIPE_REQUESTS_AT_ONCE, PaymentError, StripeProvider, to_cents
 
 SECRET = "whsec_test"
 
@@ -122,6 +126,10 @@ class FakeStripe(stripe.HTTPClient):
             payment = params["payment_intent"]
             found = [s for s in self.sessions.values() if s["payment_intent"] == payment]
             return 200, {"object": "list", "data": found, "has_more": False}
+        if method == "get" and path == "refunds":
+            payment = params["payment_intent"]
+            found = [r for r in self.refunds.values() if r["payment_intent"] == payment]
+            return 200, {"object": "list", "data": found, "has_more": False}
 
         record_id, _, action = rest.partition("/")
         record = (self.sessions if kind == "sessions" else self.refunds).get(record_id)
@@ -172,9 +180,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(settings, "stripe_secret_key", SecretStr("sk_test_fake"))
     monkeypatch.setattr(settings, "stripe_webhook_secret", SecretStr(SECRET))
     monkeypatch.setattr(settings, "shop_email", "shop@example.com")
-    monkeypatch.setattr(
-        stripe, "StripeClient", functools.partial(stripe.StripeClient, http_client=fake)
-    )
+    monkeypatch.setattr(stripe, "RequestsClient", lambda **_: fake)
     return fake
 
 
@@ -330,6 +336,20 @@ def test_items_stay_held_for_longer_than_the_payment_page(buy, db):
     left = db.get(Order, purchase.id).expires_at.timestamp() - purchase.session["expires_at"]
     assert left == 5 * 60
     assert purchase.session["expires_at"] - time.time() > 30 * 60  # the least Stripe accepts
+
+
+def test_paying_stops_a_little_before_the_items_are_released(client, customer, buy, db, do):
+    purchase = buy()
+
+    def shown() -> dict:
+        return client.get(f"/orders/{purchase.id}", headers=customer).json()
+
+    until = datetime.fromisoformat(shown()["pay_until"])
+    assert until.timestamp() == purchase.session["expires_at"] and shown()["can_pay"]
+    db.get(Order, purchase.id).expires_at = utcnow() + GRACE / 2
+    db.commit()
+    assert not shown()["can_pay"] and shown()["status"] == "PENDING"
+    assert do(purchase.id, "pay").status_code == 409
 
 
 def test_pay_button_opens_the_same_page_again(buy, fake, do):
@@ -576,7 +596,109 @@ def test_marking_as_paid_closes_the_payment_page(client, admin, buy, tell, look,
     assert look(purchase.id) == CONFIRMED and stock(purchase.product_id) == 0
 
 
+def test_marking_as_paid_survives_a_lost_answer(client, admin, buy, fake, tell, look, stock):
+    """Closing the page makes Stripe say that it ran out, which cancels an unpaid order."""
+    purchase = buy()
+    fake.lost = "expire"
+    assert client.post(f"/admin/orders/{purchase.id}/mark-paid", headers=admin).status_code == 200
+    assert purchase.session["status"] == "expired"
+    fake.lost = None
+    assert tell("checkout.session.expired", purchase.session).status_code == 200
+    assert look(purchase.id) == CONFIRMED and stock(purchase.product_id) == 0
+
+
+def test_paying_online_after_an_admin_marked_it_as_paid(
+    client, admin, buy, fake, tell, look, stock
+):
+    purchase = buy()
+    fake.down = "expire"  # so the payment page stays open
+    assert client.post(f"/admin/orders/{purchase.id}/mark-paid", headers=admin).status_code == 200
+    fake.down = None
+    payment = fake.pay(purchase.session)
+    assert tell("checkout.session.completed", purchase.session).status_code == 200
+    assert look(purchase.id) == CONFIRMED and stock(purchase.product_id) == 0
+    assert fake.given_back(payment) == 10000
+
+
+# ---- Payment pages that Stripe doesn't know, made with other keys ----
+
+
+@pytest.mark.parametrize("who", ["customer", "admin", "clean-up"])
+def test_order_with_an_unknown_payment_page_can_be_closed(
+    request, client, buy, fake, later, look, stock, who
+):
+    purchase = buy()
+    fake.sessions.clear()
+    if who == "clean-up":
+        later()
+    else:
+        url = f"/orders/{purchase.id}/cancel"
+        headers = request.getfixturevalue(who)
+        response = client.post(f"/admin{url}" if who == "admin" else url, headers=headers)
+        assert response.status_code == 200
+    assert look(purchase.id) == CANCELLED and stock(purchase.product_id) == 1
+
+
+def test_other_buttons_with_an_unknown_payment_page(client, admin, buy, fake, do, look):
+    purchase = buy()
+    fake.sessions["cs_other"] = fake.sessions.pop(purchase.session["id"])
+    assert do(purchase.id, "check-payment").json()["status"] == "PENDING"
+    url = do(purchase.id, "pay").json()["url"]  # a new page
+    assert do(purchase.id, "pay").json()["url"] == url
+    fake.sessions.clear()
+    assert client.post(f"/admin/orders/{purchase.id}/mark-paid", headers=admin).status_code == 200
+    assert look(purchase.id) == CONFIRMED
+
+
+def test_message_about_an_unknown_payment_page_is_not_used_up(buy, fake, tell, look):
+    """With the wrong key for a while, a real payment must still be heard of afterwards."""
+    purchase = buy()
+    fake.pay(purchase.session)
+    fake.sessions.clear()
+    message = "checkout.session.completed", purchase.session
+    assert tell(*message, event_id="evt_1").status_code == 502
+    fake.sessions[purchase.session["id"]] = purchase.session
+    assert tell(*message, event_id="evt_1").status_code == 200
+    assert look(purchase.id) == CONFIRMED
+
+
 # ---- Stripe can't be reached ----
+
+
+def test_stripe_is_not_waited_for_long(monkeypatch):
+    """This uses the network code that the other tests replace."""
+    waits = []
+
+    def hang(*_, timeout, **__):
+        waits.append(timeout)
+        raise requests.Timeout
+
+    monkeypatch.setattr(requests.Session, "request", hang)
+    with pytest.raises(PaymentError):
+        StripeProvider("sk_test_fake").get_session("cs_test_1")
+    assert waits == [10, 10]
+
+
+def test_only_a_few_visitors_wait_for_a_silent_stripe(monkeypatch):
+    """Or they would keep everyone else out of the shop."""
+    waiting, answer = threading.Semaphore(0), threading.Event()
+
+    def hang(*_, **__):
+        waiting.release()
+        answer.wait(20)
+        raise requests.Timeout
+
+    monkeypatch.setattr(requests.Session, "request", hang)
+    ask = partial(StripeProvider("sk_test_fake").get_session, "cs_test_1")
+    with ThreadPoolExecutor(STRIPE_REQUESTS_AT_ONCE) as pool:
+        waiters = [pool.submit(ask) for _ in range(STRIPE_REQUESTS_AT_ONCE)]
+        assert all(waiting.acquire(timeout=10) for _ in waiters)
+        with pytest.raises(PaymentError, match="Too many"):
+            ask()
+        answer.set()
+        assert all(isinstance(waiter.exception(), PaymentError) for waiter in waiters)
+    with pytest.raises(PaymentError, match="Timeout|connect|communicating"):  # there is room again
+        ask()
 
 
 def test_payment_page_when_stripe_is_down(fake, place, do, look, stock):
@@ -759,6 +881,116 @@ def test_partial_refund_made_at_stripe_changes_nothing(bought, fake, tell, look)
     assert look(bought.id) == CONFIRMED
 
 
+def test_full_refund_made_at_stripe_in_parts_is_noticed(
+    client, admin, bought, fake, tell, look, stock
+):
+    payment = bought.session["payment_intent"]
+    first = fake.refund(payment, 6000)
+    tell("refund.created", first)
+    assert look(bought.id) == CONFIRMED
+    second = fake.refund(payment, 4000)
+    tell("refund.created", second)
+    assert look(bought.id) == REFUNDED and stock(bought.product_id) == 1  # so it is never sent
+    tell("refund.updated", first)
+    assert look(bought.id) == REFUNDED
+
+    fake.fail_refund(first)
+    tell("refund.failed", first)
+    assert look(bought.id) == REFUND_FAILED
+    client.post(f"/admin/orders/{bought.id}/retry-refund", headers=admin)
+    assert look(bought.id) == REFUNDED and fake.given_back(payment) == 10000
+
+
+@pytest.mark.parametrize("answer_lost", [False, True])
+@pytest.mark.parametrize("failing", ["the part made at Stripe", "the rest made here"])
+def test_either_part_of_a_refund_can_fail(
+    client, admin, bought, fake, do, later, tell, look, failing, answer_lost
+):
+    payment = bought.session["payment_intent"]
+    fake.refund(payment, 1000)
+    fake.lost = "refunds" if answer_lost else None
+    do(bought.id, "cancel")
+    fake.lost = None
+    fake.answers.clear()  # so the next try only hears that everything was given back already
+    later()
+    assert look(bought.id) == REFUNDED
+
+    part, rest = fake.refunds.values()
+    refund = part if failing == "the part made at Stripe" else rest
+    fake.fail_refund(refund)
+    tell("refund.failed", refund)
+    assert look(bought.id) == REFUND_FAILED
+    client.post(f"/admin/orders/{bought.id}/retry-refund", headers=admin)
+    assert look(bought.id) == REFUNDED and fake.given_back(payment) == 10000
+
+
+def test_a_part_that_fails_while_the_rest_is_on_its_way(bought, fake, do, tell, look):
+    part = fake.refund(bought.session["payment_intent"], 1000)
+    fake.refund_status = "pending"
+    do(bought.id, "cancel")
+    _, rest = fake.refunds.values()
+    fake.fail_refund(part)
+    tell("refund.failed", part)
+    rest["status"] = "succeeded"
+    tell("refund.updated", rest)
+    assert look(bought.id) == REFUND_FAILED  # the customer is still short
+
+
+def test_a_part_that_fails_before_the_rest_is_sent(bought, fake, do, later, tell, look):
+    payment = bought.session["payment_intent"]
+    part = fake.refund(payment, 1000)
+    fake.down = "refunds"
+    do(bought.id, "cancel")
+    fake.down = None
+    fake.fail_refund(part)
+    tell("refund.failed", part)
+    assert look(bought.id) == REFUND_PENDING  # nothing to fix: ours will give back everything
+    later()
+    assert look(bought.id) == REFUNDED and fake.given_back(payment) == 10000
+
+
+@pytest.mark.parametrize("state", ["succeeded", "pending"])
+@pytest.mark.parametrize("part", [0, 1000])
+def test_our_refund_fails_before_we_know_that_it_was_made(
+    bought, fake, do, later, tell, look, state, part
+):
+    payment = bought.session["payment_intent"]
+    if part:
+        fake.refund(payment, part)
+    fake.refund_status = state
+    fake.lost = "refunds"
+    do(bought.id, "cancel")
+    fake.lost = None
+    fake.refund_status = "succeeded"
+    ours = list(fake.refunds.values())[-1]
+    fake.fail_refund(ours)
+    tell("refund.failed", ours)
+    later()
+    assert fake.given_back(payment) == 10000  # and not the stored answer about the failed one
+    assert look(bought.id) == REFUNDED
+
+
+def test_a_finished_part_does_not_finish_the_rest(bought, fake, do, tell, look):
+    part = fake.refund(bought.session["payment_intent"], 1000)
+    fake.refund_status = "pending"
+    do(bought.id, "cancel")
+    tell("refund.updated", part)
+    assert look(bought.id) == REFUND_PENDING
+    rest = list(fake.refunds.values())[-1]
+    rest["status"] = "succeeded"
+    tell("refund.updated", rest)
+    assert look(bought.id) == REFUNDED
+
+
+def test_news_of_a_slow_part_does_not_undo_a_finished_refund(bought, fake, do, tell, look):
+    fake.refund_status = "pending"
+    part = fake.refund(bought.session["payment_intent"], 1000)
+    fake.refund_status = "succeeded"
+    do(bought.id, "cancel")
+    tell("refund.updated", part)
+    assert look(bought.id) == REFUNDED
+
+
 def test_cancelling_after_a_partial_refund_gives_back_the_rest(bought, fake, do, later, look):
     payment = bought.session["payment_intent"]
     fake.refund(payment, 1000)
@@ -784,3 +1016,21 @@ def test_shop_hears_of_a_dispute_once(bought, fake, tell, mails, look):
         assert tell("charge.dispute.created", dispute).status_code == 200
     assert mails().count(("shop@example.com", "A customer disputes a payment")) == 1
     assert look(bought.id) == CONFIRMED
+
+
+# ---- The pretend payment page ----
+
+
+def test_pretend_payment_page_refuses_a_null_character(client, customer):
+    """PostgreSQL can't look for one."""
+    assert client.get("/payments/demo/%00", headers=customer).status_code == 422
+    body = {"outcome": "pay"}
+    assert client.post("/payments/demo/%00", json=body, headers=customer).status_code == 422
+
+
+def test_pretend_payment_page_is_gone_with_real_payments(client, fake, customer, session_factory):
+    asked = []
+    engine = session_factory.kw["bind"]
+    event.listen(engine, "before_cursor_execute", lambda *args: asked.append(args[2]))
+    assert client.get("/payments/demo/cs_test_1", headers=customer).status_code == 404
+    assert not [statement for statement in asked if "FROM orders" in statement]

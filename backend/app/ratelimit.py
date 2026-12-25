@@ -1,5 +1,6 @@
 """Limits on how often the same visitor, or the same account, can try something."""
 
+import ipaddress
 import time
 from datetime import timedelta
 
@@ -11,8 +12,18 @@ from .models import RateLimit, utcnow
 
 
 def client_ip(request: Request) -> str:
-    """Behind a proxy this needs FORWARDED_ALLOW_IPS, or everyone shares the proxy's address."""
-    return request.client.host if request.client else "unknown"
+    """Behind a proxy this needs FORWARDED_ALLOW_IPS, or everyone shares the proxy's address.
+
+    An IPv6 connection comes with a whole block of addresses, so the block counts as one visitor.
+    """
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if address.version == 4 or address.ipv4_mapped:
+        return host
+    return str(ipaddress.ip_network((address.packed, 64), strict=False))
 
 
 def limit(db: Session, action: str, who: str, *, tries: int, minutes: int) -> None:

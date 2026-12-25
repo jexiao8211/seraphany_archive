@@ -3,7 +3,7 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from .. import ordering
@@ -20,11 +20,14 @@ from ..dependencies import (
 )
 from ..models import (
     ContactMessage,
+    Email,
+    EmailStatus,
     Order,
     OrderStatus,
     Refund,
     RefundStatus,
     User,
+    utcnow,
 )
 from ..schemas import (
     MAX_INT,
@@ -56,14 +59,23 @@ def _is_person(text: str) -> ColumnElement[bool]:
 
 @router.get("/summary")
 def get_summary(db: DbSession) -> AdminSummary:
-    def count(model: type[Order] | type[ContactMessage], condition: Any) -> int:
+    def count(model: type[Order | ContactMessage | Email], condition: Any) -> int:
         return db.scalar(select(func.count()).select_from(model).where(condition)) or 0
 
     return AdminSummary(
         orders_to_ship=count(Order, Order.status == OrderStatus.CONFIRMED),
         refunds_to_fix=count(Order, OWES_MONEY),
         new_messages=count(ContactMessage, ContactMessage.is_done.is_(False)),
+        failed_emails=count(Email, Email.status == EmailStatus.FAILED),
     )
+
+
+@router.post("/emails/retry", status_code=status.HTTP_204_NO_CONTENT)
+def retry_emails(db: DbSession) -> None:
+    """Send the mails that were given up on, once the mail server works again."""
+    again = {"status": EmailStatus.QUEUED, "attempts": 0, "next_attempt_at": utcnow()}
+    db.execute(update(Email).where(Email.status == EmailStatus.FAILED).values(again))
+    db.commit()
 
 
 # ---- Orders ----

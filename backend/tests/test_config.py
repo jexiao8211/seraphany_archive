@@ -77,3 +77,9 @@ def test_secrets_are_not_printed():
     assert "SITE_URL" in str(error.value) and "fake-password" not in str(error.value)
     settings = make(stripe_secret_key="sk_fake", stripe_webhook_secret="whsec_test")
     assert "sk_fake" not in repr(settings) and "whsec_test" not in repr(settings)
+
+
+def test_the_older_name_for_postgresql_works():
+    """Some hosts give out addresses like this."""
+    address = "postgres://shop@db.example/shop"
+    assert make(database_url=address).database_url == "postgresql://shop@db.example/shop"

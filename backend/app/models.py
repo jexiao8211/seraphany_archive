@@ -1,7 +1,7 @@
 """SQLAlchemy models."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -207,6 +207,8 @@ class TaxRate(Base):
 
 
 MANUAL = "manual"  # the payment provider of an order that an admin marked as paid
+# Time for word of a last-second payment to arrive before the items are released.
+GRACE = timedelta(minutes=5)
 
 
 class Order(TimestampMixin, Base):
@@ -261,12 +263,17 @@ class Order(TimestampMixin, Base):
         return self.user.email
 
     @property
+    def pay_until(self) -> datetime | None:
+        """When paying stops. The items are held a little longer."""
+        return self.expires_at - GRACE if self.expires_at else None
+
+    @property
     def can_pay(self) -> bool:
         return (
             self.status == OrderStatus.PENDING
             and self.holds_stock
-            and self.expires_at is not None
-            and self.expires_at > utcnow()
+            and self.pay_until is not None
+            and self.pay_until > utcnow()
         )
 
     @property
@@ -349,7 +356,7 @@ class Refund(TimestampMixin, Base):
     status: Mapped[str] = mapped_column(default=RefundStatus.QUEUED.value)
     provider_refund_id: Mapped[str | None] = mapped_column(String(255))
     error: Mapped[str | None] = mapped_column(Text)
-    # Goes up when an admin tries a failed refund again, which makes it a new request.
+    # Goes up when the next try must be a new request, and not a repeat of the last one.
     round: Mapped[int] = mapped_column(default=1)
     attempts: Mapped[int] = mapped_column(default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -396,4 +403,6 @@ class NewsletterSubscriber(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)
     unsubscribe_token: Mapped[str] = mapped_column(String(64), unique=True)
+    # The row stays when someone leaves, so that the link in every old newsletter keeps working.
+    is_subscribed: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

@@ -11,7 +11,8 @@ from app.models import Email, LoginSession, PasswordReset, RateLimit, utcnow
 
 @pytest.fixture(autouse=True)
 def photos(monkeypatch, tmp_path):
-    monkeypatch.setattr(storage, "PRODUCTS_DIR", tmp_path)
+    monkeypatch.setattr(storage, "PRODUCTS_DIR", tmp_path / "products")
+    storage.PRODUCTS_DIR.mkdir()
 
 
 def left(db, column) -> set[str]:
@@ -55,7 +56,7 @@ JOBS = [
     "ordering.send_refunds",
     "emails.send_queued",
     "delete_old_records",
-    "storage.delete_unused_images",
+    "storage.clean_up_images",
 ]
 
 

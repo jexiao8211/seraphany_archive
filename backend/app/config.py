@@ -47,6 +47,12 @@ class Settings(BaseSettings):
     # The clean-up loop: expired reservations, refunds and emails. Off for one-off scripts and tests.
     run_maintenance: bool = True
 
+    @field_validator("database_url")
+    @classmethod
+    def _known_name(cls, value: str) -> str:
+        """Some hosts write postgres://, which SQLAlchemy doesn't know."""
+        return re.sub(r"^postgres://", "postgresql://", value)
+
     @field_validator("site_url")
     @classmethod
     def _tidy_site_url(cls, value: str) -> str:

@@ -5,7 +5,7 @@ import tempfile
 import uuid
 
 # Set before importing the app, so tests never touch a real database or the uploads folder.
-os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["DATABASE_URL"] = "postgresql://nowhere.invalid/none"  # never connected to
 os.environ["DEBUG"] = "true"  # pretend payments
 os.environ["SITE_URL"] = "http://localhost:5173"
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()

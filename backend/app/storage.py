@@ -1,8 +1,12 @@
 """Product photos on local disk, served from /uploads."""
 
 import io
+import logging
+import time
 import uuid
-from datetime import datetime, timedelta
+from contextlib import suppress
+from datetime import datetime
+from urllib.parse import urlsplit
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
@@ -10,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .models import Product
+
+log = logging.getLogger(__name__)
 
 PRODUCTS_DIR = settings.upload_dir / "products"
 PRODUCTS_URL = "/uploads/products/"
@@ -20,7 +26,8 @@ MAX_PIXELS = 50_000_000  # a small file can unpack into an enormous picture
 TOO_BIG = "The picture has too many pixels"
 FULL_SIZE = 1600
 THUMBNAIL_SIZE = 600
-UNUSED_AFTER = timedelta(days=1)  # time to finish filling in the product form
+UNUSED_AFTER = 24 * 3600  # seconds, time to finish filling in the product form
+KEEP_UNUSED = 30 * UNUSED_AFTER
 
 
 class InvalidImage(ValueError):
@@ -46,6 +53,8 @@ def save_product_image(content: bytes) -> str:
             is_rgb = original.mode in ("RGB", "RGBA")
             profile = original.info.get("icc_profile") if is_rgb else None
             upright = ImageOps.exif_transpose(original)
+            if upright.mode.startswith("I"):  # 16 bits per pixel, which would turn out all white
+                upright = upright.convert("I").point(lambda value: value / 256)
             picture = upright.convert("RGBA" if upright.has_transparency_data else "RGB")
     except InvalidImage:
         raise
@@ -65,19 +74,41 @@ def save_product_image(content: bytes) -> str:
     return f"{PRODUCTS_URL}{name}_full.webp"
 
 
-def delete_unused_images(db: Session) -> int:
-    """Remove photos that no product uses, once they are a day old. Returns how many files."""
+def _file_name(address: str) -> str:
+    return urlsplit(address).path.rsplit("/", 1)[-1]  # also when it is a full web address
+
+
+def is_missing(address: str) -> bool:
+    """Whether this is the address of an uploaded photo that is no longer there."""
+    return address.startswith("/uploads/") and not (PRODUCTS_DIR / _file_name(address)).is_file()
+
+
+def clean_up_images(db: Session) -> None:
+    """Put photos that no product uses aside after a day, and delete them a month later.
+
+    Any that are used after all come back. So nothing is lost when the shop starts with an empty
+    database, and the backup is only restored afterwards.
+    """
     used = set()
     for images in db.scalars(select(Product.images)):
-        for address in images or []:
-            name = address.rsplit("/", 1)[-1]  # also when it was given as a full web address
+        for name in map(_file_name, images or []):
             used |= {name, name.replace("_full.webp", "_thumb.webp")}
     db.commit()
 
-    oldest_kept = (datetime.now() - UNUSED_AFTER).timestamp()
-    removed = 0
+    aside = PRODUCTS_DIR.parent / "unused"
+    aside.mkdir(exist_ok=True)
+    now, moved = time.time(), 0
     for file in PRODUCTS_DIR.iterdir():
-        if file.is_file() and file.name not in used and file.stat().st_mtime < oldest_kept:
-            file.unlink(missing_ok=True)
-            removed += 1
-    return removed
+        with suppress(FileNotFoundError):  # another copy of the shop was faster
+            if file.name not in used and file.stat().st_mtime < now - UNUSED_AFTER:
+                file.touch()  # the month starts now
+                file.replace(aside / file.name)
+                moved += 1
+    for file in aside.iterdir():
+        with suppress(FileNotFoundError):
+            if file.name in used:
+                file.replace(PRODUCTS_DIR / file.name)
+            elif file.stat().st_mtime < now - KEEP_UNUSED:
+                file.unlink()
+    if moved:
+        log.info("Moved %s unused photo files to %s", moved, aside)

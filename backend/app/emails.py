@@ -7,9 +7,11 @@ the other. The maintenance loop sends it afterwards and tries again if the mail 
 import logging
 import smtplib
 import ssl
+from contextlib import suppress
 from datetime import timedelta
 from email.message import EmailMessage
 
+from email_validator import validate_email
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,7 +20,8 @@ from .models import ContactMessage, Email, EmailStatus, Order, PaymentStatus, Us
 
 log = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 8
+MAX_ATTEMPTS = 30  # about three days
+LONGEST_WAIT = 180  # minutes
 CLAIM_TIME = timedelta(minutes=2)  # longer than a mail server is given to answer
 
 
@@ -48,6 +51,7 @@ def queue(
 
 
 # ---- What the mails say ----
+# None greets a customer by name: anyone can register someone else's address, with a message as name.
 
 
 def _money(amount: object) -> str:
@@ -74,7 +78,7 @@ def _order_text(order: Order) -> str:
 
 def _tell_customer(db: Session, order: Order, news: str, text: str, key: str) -> None:
     link = f"{settings.site_url}/orders/{order.id}"
-    body = f"Hi {order.user.first_name},\n\n{text}\n\nSee your order: {link}"
+    body = f"Hello,\n\n{text}\n\nSee your order: {link}"
     queue(db, order.user.email, f"Order #{order.id} {news}", body, dedupe_key=key)
 
 
@@ -120,7 +124,7 @@ def queue_password_reset(db: Session, user: User, token: str) -> None:
     # After "#", so the token is never sent to a server or written to its logs.
     link = f"{settings.site_url}/reset-password#{token}"
     body = (
-        f"Hi {user.first_name},\n\nChoose a new password here: {link}\n\n"
+        f"Hello,\n\nChoose a new password here: {link}\n\n"
         "The link works once, for one hour. If you didn't ask for this, ignore this email."
     )
     queue(db, user.email, "Reset your password", body)
@@ -141,13 +145,20 @@ def queue_contact_message(db: Session, message: ContactMessage) -> None:
 # ---- Sending ----
 
 
+def _in_ascii(address: str) -> str:
+    """Write a domain like bücher.de the way every mail server understands."""
+    if address.isascii():
+        return address
+    return validate_email(address, check_deliverability=False).ascii_email or address
+
+
 def _send(email: Email) -> None:
     message = EmailMessage()
     message["From"] = settings.mail_from
-    message["To"] = email.recipient
+    message["To"] = _in_ascii(email.recipient)
     message["Subject"] = email.subject
     if email.reply_to:
-        message["Reply-To"] = email.reply_to
+        message["Reply-To"] = _in_ascii(email.reply_to)
     message.set_content(email.body)
 
     assert settings.smtp_host
@@ -158,12 +169,16 @@ def _send(email: Email) -> None:
         server = smtplib.SMTP_SSL(host, port, timeout=20, context=context)
     else:
         server = smtplib.SMTP(host, port, timeout=20)
-    with server:
+    try:
         if settings.smtp_security == "starttls":
             server.starttls(context=context)
         if settings.smtp_username and settings.smtp_password:
             server.login(settings.smtp_username, settings.smtp_password.get_secret_value())
         server.send_message(message)
+        with suppress(OSError):  # the mail is sent, whatever the answer to goodbye
+            server.quit()
+    finally:
+        server.close()
 
 
 def _claim_next(db: Session) -> Email | None:
@@ -183,9 +198,14 @@ def _claim_next(db: Session) -> Email | None:
 
 
 def send_queued(db: Session) -> int:
-    """Send every mail that is due. Returns how many were dealt with."""
+    """Send every mail that is due. Returns how many were dealt with.
+
+    One failure ends the round, because a mail server that doesn't answer would hold up the other
+    background work for every mail. The rest goes out in the next round, seconds later.
+    """
     handled = 0
-    while email := _claim_next(db):
+    failed = False
+    while not failed and (email := _claim_next(db)):
         handled += 1
         if settings.smtp_host is None:
             email.status = EmailStatus.LOGGED.value
@@ -197,7 +217,9 @@ def send_queued(db: Session) -> int:
                 email.status = EmailStatus.SENT.value
             except (OSError, smtplib.SMTPException, ValueError) as error:
                 log.warning("Email %s not sent: %s", email.id, type(error).__name__)
-                email.next_attempt_at = utcnow() + timedelta(minutes=2**email.attempts)
+                failed = True
+                wait = min(2**email.attempts, LONGEST_WAIT)
+                email.next_attempt_at = utcnow() + timedelta(minutes=wait)
                 if email.attempts >= MAX_ATTEMPTS:
                     email.status = EmailStatus.FAILED.value
         db.commit()

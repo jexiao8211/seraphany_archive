@@ -1,12 +1,12 @@
 """The contact form and the newsletter."""
 
 import csv
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
 from app.config import settings
-from app.models import ContactMessage, Email, NewsletterSubscriber
+from app.models import ContactMessage, Email, NewsletterSubscriber, utcnow
 
 MESSAGE = {
     "topic": "rental",
@@ -69,6 +69,15 @@ def test_topics(client, db, topic):
 def test_incomplete_messages_are_refused(client, db, bad):
     assert client.post("/contact", json=MESSAGE | bad).status_code == 422
     assert db.query(ContactMessage).count() == 0
+
+
+def test_a_preferred_date_is_not_in_the_past(client):
+    def send(days: int) -> int:
+        day = (utcnow() + timedelta(days=days)).date().isoformat()
+        return client.post("/contact", json=MESSAGE | {"preferred_date": day}).status_code
+
+    # Yesterday can still be today where the customer is.
+    assert [send(days) for days in (-7, -2, -1, 0, 30)] == [422, 422, 204, 204, 204]
 
 
 @pytest.mark.parametrize(
@@ -154,13 +163,16 @@ def test_subscribing_twice_and_leaving(client, subscribers):
 
     client.post("/newsletter", json={"email": "eve@example.com"})
     assert len(subscribers()) == 2
-    assert subscribers()[1]["unsubscribe_link"] != rows[0]["unsubscribe_link"]
+    # The link in an older newsletter still works.
+    assert client.post("/newsletter/unsubscribe", json={"token": token}).status_code == 204
+    assert [row["email"] for row in subscribers()] == ["bob@example.com"]
 
 
 def test_a_made_up_unsubscribe_link_removes_nobody(client, subscribers):
     client.post("/newsletter", json={"email": "eve@example.com"})
     for token in ("", "made-up", "%"):
-        client.post("/newsletter/unsubscribe", json={"token": token})
+        answer = client.post("/newsletter/unsubscribe", json={"token": token})
+        assert answer.status_code == 404
     assert len(subscribers()) == 1
 
 

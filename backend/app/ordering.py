@@ -6,7 +6,8 @@ Three rules keep stock and money right:
    once, such as a payment and a cancellation, take turns.
 2. Stock leaves Product.stock when an order is placed and comes back in _cancel, once, guarded by
    Order.holds_stock.
-3. The payment provider is never called while a row is locked. Look, call, then lock and look again.
+3. The payment provider is never called inside a transaction: commit first. So nothing stays locked,
+   and no database connection waits for a slow provider. Look, call, then lock and look again.
 
 Locks are always taken in the same order (user, order, products by id), so they can't deadlock.
 """
@@ -18,10 +19,11 @@ from decimal import Decimal
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from . import emails, pricing
 from .models import (
+    GRACE,
     MANUAL,
     Order,
     OrderItem,
@@ -39,6 +41,7 @@ from .payments import (
     PaymentError,
     PaymentSession,
     RefundResult,
+    UnknownSessionError,
     get_provider,
     payment_mode,
     to_cents,
@@ -49,8 +52,6 @@ log = logging.getLogger(__name__)
 
 # How long items are held for someone who hasn't started paying.
 RESERVATION = timedelta(minutes=30)
-# Time for word of a last-second payment to arrive before the items are released.
-GRACE = timedelta(minutes=5)
 MAX_UNPAID_ORDERS = 3  # or one person could hold the whole shop's stock
 MAX_TOTAL = Decimal("99999999.99")  # what the Numeric(10, 2) column can hold
 REFUND_CLAIM = timedelta(minutes=5)
@@ -190,23 +191,49 @@ def _find_unpaid_order(db: Session, user: User, product_id: int) -> int | None:
 # ---- Paying ----
 
 
+def _ask_about_page(db: Session, order: Order, *, close: bool = False) -> PaymentSession | None:
+    """What the provider says about an order's payment page, if there is one. Can close it first.
+
+    A page that the provider doesn't know is no page: nobody can pay on it.
+    """
+    session_id = order.payment_session_id
+    if session_id is None:
+        return None
+    provider = get_provider(order.payment_provider)
+    db.commit()
+    try:
+        return provider.close_session(session_id) if close else provider.get_session(session_id)
+    except UnknownSessionError as error:
+        log.warning("Order %s: %s", order.id, error)
+        return None
+
+
 def start_payment(db: Session, order: Order) -> str:
-    """Return the address of the payment page for an order."""
+    """Return the address of the payment page for an order. Forgets all objects loaded before."""
     if order.payment_provider != payment_mode():
         raise _conflict("This order can no longer be paid for. Please order again.")
     provider = get_provider()
-    if order.can_pay and order.payment_session_id:
-        session = provider.get_session(order.payment_session_id)
+    if not order.can_pay:
+        raise _conflict("This order can no longer be paid for")
+    old_page = order.payment_session_id  # none, or one that the provider may not know
+    if session := _ask_about_page(db, order):
         if session.status == "open" and session.url:
             return session.url
         settle(db, session)
-        db.refresh(order)
-    if not order.can_pay:
         raise _conflict("This order can no longer be paid for")
 
+    # Read everything that the payment page shows, then let go of the database. Unlike a commit,
+    # close() leaves the order readable.
+    order = db.get_one(
+        Order,
+        order.id,
+        options=[joinedload(Order.user), selectinload(Order.items)],
+        populate_existing=True,
+    )
+    db.close()
     session = provider.open_session(order)
     order = lock_order(db, order.id)
-    if order.can_pay and order.payment_session_id in (None, session.id):
+    if order.can_pay and order.payment_session_id in (old_page, session.id):
         order.payment_session_id = session.id
         order.expires_at = session.expires_at + GRACE
         db.commit()
@@ -217,10 +244,8 @@ def start_payment(db: Session, order: Order) -> str:
     db.rollback()
     provider.close_session(session.id)
     db.refresh(order)
-    if order.can_pay and order.payment_session_id:
-        winner = provider.get_session(order.payment_session_id)
-        if winner.url:
-            return winner.url
+    if order.can_pay and (winner := _ask_about_page(db, order)) and winner.url:
+        return winner.url
     raise _conflict("This order can no longer be paid for")
 
 
@@ -275,8 +300,8 @@ def _settle_paid(db: Session, order: Order, session: PaymentSession) -> None:
 
 def check_payment(db: Session, order: Order) -> None:
     """Ask the provider about an unpaid order, in case its message is late or lost."""
-    if order.status == OrderStatus.PENDING and order.payment_session_id:
-        settle(db, get_provider(order.payment_provider).get_session(order.payment_session_id))
+    if order.status == OrderStatus.PENDING and (session := _ask_about_page(db, order)):
+        settle(db, session)
 
 
 # ---- Cancelling ----
@@ -304,10 +329,10 @@ def _cancel(db: Session, order: Order, refund_amount: Decimal | None = None) -> 
 def cancel_order(db: Session, order: Order) -> None:
     """Cancel on request, before the order is sent."""
     closed = order.payment_session_id
-    if order.status == OrderStatus.PENDING and closed:
-        # Close the payment page first, so that nobody pays for a cancelled order. If they just
-        # did, this confirms the order and the lines below cancel it with a refund.
-        settle(db, get_provider(order.payment_provider).close_session(closed))
+    # Close the payment page first, so that nobody pays for a cancelled order. If they just did,
+    # this confirms the order and the lines below cancel it with a refund.
+    if order.status == OrderStatus.PENDING and (page := _ask_about_page(db, order, close=True)):
+        settle(db, page)
     order = lock_order(db, order.id)
     if order.status == OrderStatus.PENDING and order.payment_session_id != closed:
         db.rollback()  # the page was made while this waited for the lock: close it too
@@ -339,9 +364,8 @@ def release_expired(db: Session) -> int:
 
 
 def _release(db: Session, order_id: int) -> None:
-    order = db.get_one(Order, order_id)
-    if order.payment_session_id:
-        settle(db, get_provider(order.payment_provider).close_session(order.payment_session_id))
+    if page := _ask_about_page(db, db.get_one(Order, order_id), close=True):
+        settle(db, page)
     order = lock_order(db, order_id)
     # Everything may have changed while the provider was asked.
     if order.status == OrderStatus.PENDING and order.expires_at and order.expires_at < utcnow():
@@ -370,11 +394,12 @@ def send_refunds(db: Session, order_id: int | None = None) -> int:
     tried = 0
     while refund := _claim_refund(db, order_id):
         tried += 1
-        refund_id, attempts = refund.id, refund.attempts
+        refund_id, attempts, provider = refund.id, refund.attempts, refund.provider
         # The same key always gives the same refund, so trying again can't pay twice.
-        key = f"refund-{refund.payment_ref}-{refund.round}"
+        payment_ref, key = refund.payment_ref, f"refund-{refund.payment_ref}-{refund.round}"
+        db.commit()
         try:
-            result = get_provider(refund.provider).refund(refund.payment_ref, refund.amount, key)
+            result = get_provider(provider).refund(payment_ref, key)
         except (PaymentError, HTTPException) as error:
             log.warning("Refund %s not accepted: %s", refund_id, error)
             _note_refund_problem(db, refund_id, str(error), give_up=attempts >= 5)
@@ -424,20 +449,28 @@ def record_refund(db: Session, result: RefundResult, *, is_ours: bool = False) -
     """Make our refund match the provider's, and commit. Safe to repeat.
 
     is_ours: it is the answer to our own request, not news about some refund of the same payment.
+    News is judged by the total given back, because a payment can be refunded in several parts.
     """
     refund_id = db.scalar(select(Refund.id).where(Refund.payment_ref == result.payment_ref))
     if refund_id is None:
         _record_outside_refund(db, result)
         return
     order, refund = _lock_refund(db, refund_id)
-    if not is_ours and refund.provider_refund_id != result.id:
-        is_partial = result.amount < to_cents(refund.amount)
-        is_old_news = refund.provider_refund_id is not None and result.state == "failed"
-        if is_partial or is_old_news:
+    if not is_ours:
+        all_given_back = result.total >= to_cents(refund.amount)
+        if all_given_back == (result.state == "failed"):
             db.commit()
             return
-    is_finished = refund.status in (RefundStatus.SUCCEEDED, RefundStatus.FAILED)
-    if result.state == "processing" and is_finished and refund.provider_refund_id == result.id:
+        if result.state == "failed" and refund.status == RefundStatus.QUEUED:
+            # Perhaps this was ours, and the answer got lost. Trying again with the same key would
+            # repeat that answer. A new one gives back whatever is missing.
+            refund.round += 1
+            db.commit()
+            return
+    is_finished = refund.status == RefundStatus.SUCCEEDED or (
+        refund.status == RefundStatus.FAILED and refund.provider_refund_id == result.id
+    )
+    if result.state == "processing" and is_finished:
         db.commit()  # old news: a later message was faster
         return
     refund.provider_refund_id = result.id
@@ -464,7 +497,7 @@ def _record_outside_refund(db: Session, result: RefundResult) -> None:
     if db.scalar(select(Refund.id).where(Refund.payment_ref == result.payment_ref)):
         record_refund(db, result)  # recorded while this waited for the lock
         return
-    if result.state == "failed" or result.amount < to_cents(order.total_amount):
+    if result.state == "failed" or result.total < to_cents(order.total_amount):
         log.info("Order %s: partial or failed refund made outside the shop", order_id)
     else:
         refund = _queue_refund(db, order, result.payment_ref, order.total_amount)
@@ -512,19 +545,16 @@ def mark_refunded(db: Session, order: Order) -> None:
 
 def mark_paid(db: Session, order: Order) -> None:
     """For money that arrived some other way, such as cash or a bank transfer."""
-    closed = order.payment_session_id
-    if order.status == OrderStatus.PENDING and closed:
-        session = get_provider(order.payment_provider).close_session(closed)
-        if session.is_paid:
+    if order.status == OrderStatus.PENDING:
+        session = _ask_about_page(db, order)
+        if session and session.is_paid:
             settle(db, session)
             return
     order = lock_order(db, order.id)
-    if order.payment_session_id != closed:
-        db.rollback()  # the page was made while this waited for the lock: close it too
-        return mark_paid(db, order)
     if not order.can_mark_paid:
         db.rollback()
         raise _conflict("Only an unpaid order can be marked as paid")
+    order_id, provider, page = order.id, order.payment_provider, order.payment_session_id
     order.payment_status = PaymentStatus.PAID.value
     order.payment_provider = MANUAL
     order.paid_at = utcnow()
@@ -532,6 +562,16 @@ def mark_paid(db: Session, order: Order) -> None:
         order.status = OrderStatus.CONFIRMED.value
         emails.queue_order_confirmed(db, order)
     db.commit()
+
+    # Only now close the payment page. The provider reports a closed page as run out, which would
+    # cancel an order that is not yet known to be paid.
+    if page:
+        try:
+            settle(db, get_provider(provider).close_session(page))
+        except (PaymentError, HTTPException) as error:
+            db.rollback()
+            log.warning("Order %s: payment page not closed: %s", order_id, error)
+    send_refunds(db, order_id)  # if someone paid on the page after all
 
 
 def ship_order(db: Session, order: Order, carrier: str, tracking_number: str) -> None:

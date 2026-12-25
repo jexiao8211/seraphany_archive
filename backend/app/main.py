@@ -1,6 +1,7 @@
 """FastAPI application: the API under /api, uploaded photos, and the built website."""
 
 import logging
+import mimetypes
 import threading
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -28,7 +29,7 @@ from .routers import (
 )
 from .routers import settings as shop_settings
 from .schemas import MAX_IMAGES
-from .storage import MAX_FILE_SIZE, PRODUCTS_DIR
+from .storage import MAX_FILE_SIZE, PRODUCTS_DIR, PRODUCTS_URL
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
@@ -95,7 +96,7 @@ async def protect(
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
-    elif request.url.path.startswith(("/assets/", "/uploads/")) and response.status_code == 200:
+    elif request.url.path.startswith(("/assets/", PRODUCTS_URL)) and response.status_code == 200:
         # A changed file gets a new name.
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
@@ -144,7 +145,8 @@ def unknown_api_address(path: str) -> None:
 app.include_router(api)
 
 PRODUCTS_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
+mimetypes.add_type("image/webp", ".webp")  # Python 3.11 only knows it from the system
+app.mount(PRODUCTS_URL, StaticFiles(directory=PRODUCTS_DIR), name="uploads")
 
 
 def _serve_website(folder: Path) -> None:

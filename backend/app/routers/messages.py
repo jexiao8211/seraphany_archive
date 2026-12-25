@@ -5,8 +5,8 @@ import io
 import secrets
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import delete, select
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from .. import emails
@@ -57,20 +57,26 @@ def update_message(message_id: RecordId, body: ContactUpdate, db: DbSession) -> 
 def subscribe(body: NewsletterSignup, request: Request, db: DbSession) -> None:
     """The answer doesn't reveal whether the address was already on the list."""
     rate_limit(db, "newsletter", client_ip(request), tries=10, minutes=60)
-    db.add(
-        NewsletterSubscriber(email=body.email.lower(), unsubscribe_token=secrets.token_urlsafe(24))
-    )
+    email = body.email.lower()
+    person = db.scalar(select(NewsletterSubscriber).where(NewsletterSubscriber.email == email))
+    if person:
+        person.is_subscribed = True
+    else:
+        db.add(NewsletterSubscriber(email=email, unsubscribe_token=secrets.token_urlsafe(24)))
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError:  # sent twice at the same moment
         db.rollback()
 
 
 @router.post("/newsletter/unsubscribe", status_code=status.HTTP_204_NO_CONTENT)
 def unsubscribe(body: Unsubscribe, db: DbSession) -> None:
-    db.execute(
-        delete(NewsletterSubscriber).where(NewsletterSubscriber.unsubscribe_token == body.token)
+    person = db.scalar(
+        select(NewsletterSubscriber).where(NewsletterSubscriber.unsubscribe_token == body.token)
     )
+    if person is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not complete or not valid")
+    person.is_subscribed = False
     db.commit()
 
 
@@ -80,7 +86,8 @@ def export_subscribers(db: DbSession) -> Response:
     out = io.StringIO()
     rows = csv.writer(out)
     rows.writerow(["email", "subscribed", "unsubscribe_link"])
-    for person in db.scalars(select(NewsletterSubscriber).order_by(NewsletterSubscriber.id)):
+    subscribers = select(NewsletterSubscriber).where(NewsletterSubscriber.is_subscribed)
+    for person in db.scalars(subscribers.order_by(NewsletterSubscriber.id)):
         # A spreadsheet would run an address that starts like a formula.
         email = f"'{person.email}" if person.email[0] in "=+-@" else person.email
         link = f"{settings.site_url}/unsubscribe#{person.unsubscribe_token}"

@@ -3,8 +3,8 @@
 import io
 import os
 import struct
-import time
 import zlib
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -18,8 +18,10 @@ SITE = "http://testserver"  # photos are served outside /api
 
 @pytest.fixture(autouse=True)
 def folder(monkeypatch, tmp_path) -> Path:
-    monkeypatch.setattr(storage, "PRODUCTS_DIR", tmp_path)
-    return tmp_path
+    folder = tmp_path / "products"
+    folder.mkdir()
+    monkeypatch.setattr(storage, "PRODUCTS_DIR", folder)
+    return folder
 
 
 def encode(picture, format="PNG", **options) -> bytes:
@@ -95,6 +97,19 @@ def test_big_photos_shrink(saved, size, full, thumb):
 def test_every_kind_of_photo_keeps_its_colour(saved, content):
     for picture in saved(content):
         assert picture.format == "WEBP" and is_close(picture.getpixel((30, 20)), (254, 0, 0))
+
+
+def test_finely_graded_grey_pictures_do_not_turn_white(saved):
+    """16 bits per pixel, as scanners make them."""
+    grey = Image.new("I;16", (60, 40), 100 * 256)
+    for picture in saved(encode(grey)):
+        assert all(abs(level - 100) <= 3 for level in picture.convert("RGB").getpixel((5, 5)))
+
+
+def test_phone_photos_that_hold_a_second_picture(saved):
+    """iPhones save these as .jpg."""
+    photo = encode(plain(), "MPO", save_all=True, append_images=[plain(color="blue")])
+    assert len(saved(photo)) == 2
 
 
 def test_sideways_photos_are_turned_upright(saved):
@@ -230,34 +245,68 @@ def test_only_admins_can_upload(client, customer, folder):
 # ---- Cleaning up ----
 
 
-@pytest.fixture
-def old_photo(folder):
-    """Save a photo from two days ago and return its address."""
-
-    def _save() -> str:
-        address = storage.save_product_image(JPG)
-        two_days_ago = time.time() - 2 * 24 * 60 * 60
-        for file in folder.glob(address.removeprefix("/uploads/products/")[:-9] + "*"):
-            os.utime(file, (two_days_ago, two_days_ago))
-        return address
-
-    return _save
+def make_older(folder: Path, **time_ago) -> None:
+    for file in folder.iterdir():
+        changed = file.stat().st_mtime - timedelta(**time_ago).total_seconds()
+        os.utime(file, (changed, changed))
 
 
-def test_only_old_unused_photos_are_deleted(db, folder, make_product, old_photo):
-    make_product(images=[old_photo(), old_photo()])
-    make_product(images=[old_photo()], is_available=False)  # can still be restored
+def names(folder: Path) -> set[str]:
+    return {file.name for file in folder.iterdir()} if folder.exists() else set()
+
+
+def test_unused_photos_are_put_aside_after_a_day_and_deleted_after_a_month(
+    db, folder, make_product
+):
+    aside = folder.parent / "unused"
+    make_product(images=[storage.save_product_image(JPG)])
+    make_product(images=[storage.save_product_image(JPG)], is_available=False)  # can come back
+    make_product(images=[settings.site_url + storage.save_product_image(JPG) + "?v=2"])
     make_product(images=None)
-    kept = set(folder.iterdir())
-    old_photo()
-    kept_fresh = storage.save_product_image(JPG).removeprefix("/uploads/products/")
+    used = names(folder)
+    storage.save_product_image(JPG)
+    unused = names(folder) - used
+    assert (len(used), len(unused)) == (6, 2)  # everything is saved in two sizes
 
-    assert storage.delete_unused_images(db) == 2  # both sizes
-    kept |= {folder / kept_fresh, folder / kept_fresh.replace("_full", "_thumb")}
-    assert set(folder.iterdir()) == kept
-    assert len(kept) == 8
+    storage.clean_up_images(db)
+    assert names(folder) == used | unused  # someone may still be filling in the form
+    make_older(folder, hours=25)
+    storage.save_product_image(JPG)
+    fresh = names(folder) - used - unused
+    storage.clean_up_images(db)
+    assert (names(folder), names(aside)) == (used | fresh, unused)
+
+    make_older(aside, days=29)
+    storage.clean_up_images(db)
+    assert names(aside) == unused
+    make_older(aside, days=2)
+    storage.clean_up_images(db)
+    assert (names(folder), names(aside)) == (used | fresh, set())
 
 
-def test_a_photo_used_by_its_full_address_is_kept(db, folder, make_product, old_photo):
-    make_product(images=[settings.site_url + old_photo()])
-    assert storage.delete_unused_images(db) == 0
+def test_photos_come_back_when_the_database_is_restored(db, folder, make_product):
+    """The shop may start with an empty database first."""
+    address = storage.save_product_image(JPG)
+    photos = names(folder)
+    make_older(folder, days=100)
+    storage.clean_up_images(db)
+    assert names(folder) == set()
+    make_product(images=[address])
+    storage.clean_up_images(db)
+    assert names(folder) == photos
+
+
+def test_a_product_is_not_saved_with_a_photo_that_is_gone(client, admin, folder, make_product):
+    fields = {"name": "Coat", "description": "Wool", "price": 5, "category": "coats"}
+    there, gone = storage.save_product_image(JPG), "/uploads/products/gone_full.webp"
+
+    def save(*images, change=None) -> int:
+        url, method = (f"/products/{change}", "PUT") if change else ("/products", "POST")
+        body = fields | {"images": images}
+        return client.request(method, url, json=body, headers=admin).status_code
+
+    assert save(there, "https://example.com/a.jpg") == 201
+    assert save(there, gone) == 409
+    old = make_product(images=[gone])
+    assert save(gone, change=old) == 200  # its price can still change
+    assert save(gone, "/uploads/products/also-gone.webp", change=old) == 409

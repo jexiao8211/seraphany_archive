@@ -326,6 +326,7 @@ class OrderResponse(FromModel):
     items: list[OrderItemResponse]
     can_pay: bool
     can_cancel: bool
+    pay_until: datetime | None
     expires_at: datetime | None
     paid_at: datetime | None
     carrier: str | None
@@ -376,6 +377,7 @@ class AdminSummary(BaseModel):
     orders_to_ship: int
     refunds_to_fix: int
     new_messages: int
+    failed_emails: int
 
 
 class ShopConfig(BaseModel):

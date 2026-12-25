@@ -112,3 +112,9 @@ def test_real_databases_are_refused(name):
 def test_test_databases_are_accepted():
     for name in ("test", "test_shop", "race"):
         refuse_real_databases(f"postgresql://localhost/{name}")
+
+
+def test_two_copies_that_start_at_once_take_turns(old_shop, together):
+    alembic(old_shop.url_text, "upgrade", BEFORE)
+    together(*[lambda: alembic(old_shop.url_text, "upgrade", "head")] * 3)
+    assert rows(old_shop, "SELECT count(*) FROM shipping_rates") == [(1,)]

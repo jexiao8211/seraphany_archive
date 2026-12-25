@@ -77,6 +77,23 @@ def test_a_new_password_also_stops_a_login_that_is_under_way(send, register, mea
         assert send("/auth/me", intruder, method="GET").status_code == 401
 
 
+def test_a_password_that_was_just_replaced_cannot_change_it_again(send, register, meanwhile):
+    """Or someone who knows the old one could lock the owner out by being quick."""
+    owner = cookie(register("alice@example.com", "old-password"))
+    race = meanwhile(
+        *(
+            lambda new=new: send(
+                "/auth/change-password",
+                owner,
+                json={"current_password": "old-password", "new_password": new},
+            )
+            for new in ("owners-choice", "intruders-choice")
+        ),
+        before="UPDATE users",
+    )
+    assert (race.first.status_code, race.second.status_code) == (204, 400)
+
+
 def test_two_admins_cannot_remove_each_other(send, login, meanwhile, db):
     """An admin can't remove themselves, which should mean that there is always one left."""
     alice = login("alice@example.com", is_admin=True)

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -18,6 +18,7 @@ from ..dependencies import (
 )
 from ..models import Product
 from ..schemas import Fee, ListPage, ProductCreate, ProductResponse, ProductUpdate
+from ..storage import is_missing
 
 router = APIRouter(tags=["Products"])
 admin = APIRouter(dependencies=[Depends(get_admin_user)])
@@ -91,8 +92,17 @@ def get_product(product_id: RecordId, db: DbSession) -> Product:
     return get_or_404(db, Product, product_id)
 
 
+def _check_photos(images: list[str]) -> None:
+    """Photos are cleaned up when the form stays open for more than a day."""
+    if any(map(is_missing, images)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A photo is no longer there. Remove it and upload it again."
+        )
+
+
 @admin.post("/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 def create_product(body: ProductCreate, db: DbSession) -> Product:
+    _check_photos(body.images)
     product = Product(**body.model_dump())
     db.add(product)
     db.commit()
@@ -103,6 +113,7 @@ def create_product(body: ProductCreate, db: DbSession) -> Product:
 def update_product(product_id: RecordId, body: ProductUpdate, db: DbSession) -> Product:
     """Change the fields that are sent. Send stock only to change it: sales change it too."""
     product = get_or_404(db, Product, product_id)
+    _check_photos([image for image in body.images if image not in (product.images or [])])
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(product, field, value)
     db.commit()

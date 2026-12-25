@@ -41,13 +41,14 @@ stateDiagram-v2
 
 ## Run it
 
-You need Python 3.11+, Node.js 20.19+ or 22.12+, PostgreSQL 14+ and
+You need Python 3.11+, Node.js 22.12+ or 24, PostgreSQL 14+ and
 [Poetry](https://python-poetry.org).
 
 ```bash
 # The API, on port 8000
 cd backend
 poetry install
+createdb -U postgres vintage_store_dev     # an empty database
 cp .example_env .env                       # then set DATABASE_URL in it
 poetry run alembic upgrade head            # creates the tables
 poetry run python seed_products.py         # sample products
@@ -132,5 +133,7 @@ Then work through [TODO.md](TODO.md).
 - **Logins** are random tokens in a cookie that scripts can't read. They last 30 days since the last
   visit, and end when the password changes.
 - **The cart** lives in the browser. Prices and stock are always checked again by the API.
-- **Photos** are stored on disk as WebP in two sizes, without hidden data such as location.
+- **Photos** are stored on disk as WebP in two sizes, without hidden data such as location. Ones that no
+  product uses are put aside in `unused` after a day, and deleted a month later.
 - **Background jobs** run inside the API. Several copies can run side by side.
+- **Emails** that can't be sent are tried for about three days. After that, the admin pages say so.

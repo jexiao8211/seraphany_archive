@@ -80,6 +80,7 @@ def change_password(
     body: PasswordChange, user: CurrentUser, response: Response, db: DbSession
 ) -> None:
     limit(db, "change-password", str(user.id), tries=10, minutes=15)
+    db.refresh(user, with_for_update=True)  # two changes at once: the second sees the first
     if not verify_password(user, body.current_password):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Your current password is wrong")
     set_password(db, user, body.new_password)
