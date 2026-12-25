@@ -16,8 +16,9 @@ SESSION_COOKIE = "session"
 
 # Checking the login takes a connection, and the rest of the request then needs a thread. Without a
 # limit, a burst of requests can hold every connection while waiting for a thread, and every thread
-# while waiting for a connection. Then nothing moves.
-DbSession = Annotated[Session, Depends(get_db, max_concurrency=REQUESTS_AT_ONCE)]
+# while waiting for a connection. Then nothing moves. The scope lets go of both before the answer is
+# sent, so that a visitor with a slow connection doesn't keep them.
+DbSession = Annotated[Session, Depends(get_db, scope="function", max_concurrency=REQUESTS_AT_ONCE)]
 Page = Annotated[int, Query(ge=1, le=1_000_000)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 SearchText = Annotated[str, text(200, min_length=0)]
