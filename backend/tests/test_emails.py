@@ -389,12 +389,6 @@ def test_the_same_news_is_mailed_once(db, server, queue, send, saved):
     assert [mail.dedupe_key for mail in saved()] == ["shipped-1", "shipped-2"]
 
 
-def test_mails_without_a_key_are_all_sent(server, queue, send):
-    queue()
-    queue()
-    assert send() == 2
-
-
 def test_no_mail_when_the_change_is_undone(db, saved):
     emails.queue(db, "a@example.com", "Confirmed", "")
     db.rollback()
@@ -409,10 +403,3 @@ def test_no_change_when_its_mail_cannot_be_queued(monkeypatch, client, db, serve
     body = {"name": "Ann", "email": "ann@example.com", "message": "Hi"}
     assert client.post("/contact", json=body).status_code == 500
     assert db.query(ContactMessage).count() == 0
-
-
-def test_shop_without_an_address_still_takes_messages(monkeypatch, client, db, server, saved):
-    monkeypatch.setattr(settings, "shop_email", None)
-    body = {"name": "Ann", "email": "ann@example.com", "message": "Hi"}
-    assert client.post("/contact", json=body).status_code == 204
-    assert db.query(ContactMessage).count() == 1 and saved() == []

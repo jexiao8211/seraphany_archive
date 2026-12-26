@@ -25,6 +25,7 @@
 }
 
 .product-detail-info p {
+  margin-bottom: var(--spacing-sm);
   font-size: var(--font-size-sm);
 }
 
@@ -43,10 +44,6 @@
 
 .product-detail-category:hover {
   color: var(--color-primary);
-}
-
-.product-detail-info p {
-  margin-bottom: var(--spacing-sm);
 }
 
 .add-to-cart-btn {

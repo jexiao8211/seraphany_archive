@@ -69,7 +69,7 @@ it('keeps a category that was chosen before the search began', async () => {
 
 it('does not call the list empty when only the last page is', async () => {
   vi.stubGlobal('scrollTo', vi.fn())
-  vi.mocked(api.getAdminProducts).mockImplementation(async ({ page } = {}) =>
+  vi.mocked(api.getAdminProducts).mockImplementation(async ({ page }) =>
     page === 1 ? makePage([makeProduct()], 24) : { ...makePage([], 24), page: 2 }
   )
   renderApp(<ProductsPage />, { path: '/admin/products?page=2' })
