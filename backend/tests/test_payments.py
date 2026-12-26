@@ -913,7 +913,7 @@ def test_either_part_of_a_refund_can_fail(
     fake.lost = None
     fake.answers.clear()  # so the next try only hears that everything was given back already
     later()
-    assert look(bought.id) == REFUNDED
+    assert look(bought.id) == REFUNDED and fake.given_back(payment) == 10000
 
     part, rest = fake.refunds.values()
     refund = part if failing == "the part made at Stripe" else rest
@@ -988,15 +988,6 @@ def test_news_of_a_slow_part_does_not_undo_a_finished_refund(bought, fake, do, t
     fake.refund_status = "succeeded"
     do(bought.id, "cancel")
     tell("refund.updated", part)
-    assert look(bought.id) == REFUNDED
-
-
-def test_cancelling_after_a_partial_refund_gives_back_the_rest(bought, fake, do, later, look):
-    payment = bought.session["payment_intent"]
-    fake.refund(payment, 1000)
-    do(bought.id, "cancel")
-    later()
-    assert fake.given_back(payment) == 10000
     assert look(bought.id) == REFUNDED
 
 

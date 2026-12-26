@@ -71,10 +71,9 @@ def test_a_new_password_also_stops_a_login_that_is_under_way(send, register, mea
         lambda: send("/auth/change-password", owner, json=change),
         before="INSERT INTO login_sessions",
     )
-    assert race.second.status_code == 204
-    if race.first.status_code == 200:
-        intruder = cookie(race.first)
-        assert send("/auth/me", intruder, method="GET").status_code == 401
+    assert codes(race) == [200, 204]
+    intruder = cookie(race.first)
+    assert send("/auth/me", intruder, method="GET").status_code == 401
 
 
 def test_a_password_that_was_just_replaced_cannot_change_it_again(send, register, meanwhile):

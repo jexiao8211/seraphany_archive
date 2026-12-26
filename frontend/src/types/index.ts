@@ -59,7 +59,6 @@ export interface ProductFilters {
 
 export interface AdminProductFilters {
   page?: number
-  limit?: number
   category?: string
   search?: string
   /** Show what was taken out of the shop, instead of what is in it. */
@@ -202,7 +201,6 @@ export interface AdminOrder extends Order {
 
 export interface AdminOrderFilters {
   page?: number
-  limit?: number
   status?: OrderStatus
   /** Only orders with a refund that failed, or that has to be paid by hand. */
   refund_problems?: boolean

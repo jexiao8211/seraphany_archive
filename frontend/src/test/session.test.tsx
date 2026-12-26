@@ -154,12 +154,6 @@ describe('sessions', () => {
     await findAccountLink()
   })
 
-  it('sends a guest to log in, then back to the page they wanted', async () => {
-    renderApp(app, { path: '/orders' })
-    await logIn()
-    expect(await screen.findByText('Order #7')).toBeInTheDocument()
-  })
-
   it("does not show the previous person's orders to the next one", async () => {
     renderApp(app, { path: '/orders' })
     await logIn()

@@ -8,7 +8,7 @@ export const queryKeys = {
   config: ['config'] as const,
   products: {
     all: ['products'] as const,
-    list: (filters: ProductFilters = {}) => ['products', 'list', filters] as const,
+    list: (filters: ProductFilters) => ['products', 'list', filters] as const,
     detail: (id: number) => ['products', 'detail', id] as const,
     categories: ['products', 'categories'] as const,
     /** Under products, because a quote depends on their prices and stock. */
