@@ -48,6 +48,14 @@ PATIENCE = 10  # seconds before a thread counts as stuck
 # ---- The database ----
 
 
+@pytest.hookimpl(tryfirst=True)  # before pytest-xdist reads the groups
+def pytest_collection_modifyitems(items):
+    """These tests empty one shared database, so they must never run at the same time."""
+    for item in items:
+        if Path(__file__).parent in item.path.parents:
+            item.add_marker(pytest.mark.xdist_group("postgres"))
+
+
 def refuse_real_databases(url: str) -> None:
     name = make_url(url).database or ""
     if not name.startswith(("test", "race")):
