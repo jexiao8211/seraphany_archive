@@ -1,5 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { ReactNode } from 'react'
 import * as api from '../services/api'
 import { queryKeys } from '../services/queryKeys'
@@ -48,8 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // All tabs share one login. When it becomes someone else's in another tab, this one starts again,
-  // or it would show one person's name and act for the other.
-  useEffect(() => {
+  // or it would show one person's name and act for the other. A layout effect, so that no message is
+  // compared with the previous login after the page already shows the new one.
+  useLayoutEffect(() => {
     let channel: BroadcastChannel
     try {
       channel = new BroadcastChannel('seraphany_login')
