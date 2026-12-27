@@ -84,8 +84,7 @@ export const resetPassword = (reset: { token: string; password: string }) =>
 
 // Products
 
-export const getProducts = (filters: ProductFilters = {}) =>
-  get<Page<Product>>('/products', filters)
+export const getProducts = (filters: ProductFilters) => get<Page<Product>>('/products', filters)
 
 export const getProduct = (id: number) => get<Product>(`/products/${id}`)
 
@@ -101,8 +100,7 @@ export const getQuote = (request: QuoteRequest) => post<Quote>('/orders/quote', 
 
 export const createOrder = (order: NewOrder) => post<Order>('/orders', order)
 
-export const getOrders = (filters: { page?: number; limit?: number } = {}) =>
-  get<Page<Order>>('/orders', filters)
+export const getOrders = (filters: { page?: number }) => get<Page<Order>>('/orders', filters)
 
 export const getOrder = (id: number) => get<Order>(`/orders/${id}`)
 
@@ -135,7 +133,7 @@ export const getAdminSummary = () => get<AdminSummary>('/admin/summary')
 /** Sends the emails again that the shop gave up on. */
 export const retryEmails = () => post<void>('/admin/emails/retry')
 
-export const getAdminProducts = (filters: AdminProductFilters = {}) =>
+export const getAdminProducts = (filters: AdminProductFilters) =>
   get<Page<Product>>('/admin/products', filters)
 
 export const createProduct = (product: ProductData) => post<Product>('/products', product)
@@ -156,7 +154,7 @@ export function uploadProductImages(files: File[]): Promise<ImageUploadResult> {
     .then(({ data }) => data)
 }
 
-export const getAdminOrders = (filters: AdminOrderFilters = {}) =>
+export const getAdminOrders = (filters: AdminOrderFilters) =>
   get<Page<AdminOrder>>('/admin/orders', filters)
 
 export const getAdminOrder = (id: number) => get<AdminOrder>(`/admin/orders/${id}`)
@@ -178,13 +176,13 @@ export const markOrderRefunded = (id: number) =>
 
 export const retryRefund = (id: number) => post<AdminOrder>(`/admin/orders/${id}/retry-refund`)
 
-export const getUsers = (filters: { page?: number; limit?: number; search?: string } = {}) =>
+export const getUsers = (filters: { page?: number; search?: string }) =>
   get<Page<User>>('/admin/users', filters)
 
 export const setUserAdmin = (id: number, isAdmin: boolean) =>
   put<User>(`/admin/users/${id}/admin-status`, { is_admin: isAdmin })
 
-export const getMessages = (filters: { page?: number; limit?: number; done?: boolean } = {}) =>
+export const getMessages = (filters: { page?: number; done?: boolean }) =>
   get<Page<ContactMessage>>('/admin/messages', filters)
 
 export const setMessageDone = (id: number, isDone: boolean) =>

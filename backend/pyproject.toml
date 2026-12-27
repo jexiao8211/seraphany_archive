@@ -49,9 +49,6 @@ extend-exclude = ["alembic/versions", "*.md"]  # applied migrations are left as 
 select = ["E", "W", "F", "I", "B", "C4", "UP"]
 ignore = ["E501"]
 
-[tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Query"]
-
 [tool.ruff.lint.per-file-ignores]
 "tests/conftest.py" = ["E402"]  # sets environment variables before importing the app
 

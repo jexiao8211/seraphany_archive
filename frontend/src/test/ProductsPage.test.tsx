@@ -27,7 +27,7 @@ describe('ProductsPage', () => {
     vi.stubGlobal('scrollTo', vi.fn())
     vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('guest'))
     vi.mocked(api.getCategories).mockResolvedValue(['bags', 'dresses'])
-    vi.mocked(api.getProducts).mockImplementation(async ({ category } = {}) =>
+    vi.mocked(api.getProducts).mockImplementation(async ({ category }) =>
       makePage([dress, bag].filter((product) => !category || product.category === category))
     )
   })
@@ -90,7 +90,7 @@ describe('ProductsPage', () => {
   })
 
   it('offers a way back from a page past the end', async () => {
-    vi.mocked(api.getProducts).mockImplementation(async ({ page } = {}) =>
+    vi.mocked(api.getProducts).mockImplementation(async ({ page }) =>
       page === 1 ? makePage([dress, bag]) : makePage([], 2)
     )
     renderShop('/products?page=9')

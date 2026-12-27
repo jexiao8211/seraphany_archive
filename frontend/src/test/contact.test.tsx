@@ -13,11 +13,11 @@ vi.mock('../services/api')
 
 const DATE = 'Preferred date (optional)'
 
-describe('contact form', () => {
-  beforeEach(() => {
-    vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('guest'))
-  })
+beforeEach(() => {
+  vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('guest'))
+})
 
+describe('contact form', () => {
   it('knows who is logged in, and says thank you once it is sent', async () => {
     vi.mocked(api.getCurrentUser).mockResolvedValue(customer)
     renderApp(<ContactPage />)
@@ -72,10 +72,6 @@ describe('contact form', () => {
 })
 
 describe('newsletter', () => {
-  beforeEach(() => {
-    vi.mocked(api.getCurrentUser).mockRejectedValue(new Error('guest'))
-  })
-
   it('subscribes, and says when that did not work', async () => {
     vi.mocked(api.subscribe).mockRejectedValueOnce(new Error('offline'))
     renderApp(<Footer />)
